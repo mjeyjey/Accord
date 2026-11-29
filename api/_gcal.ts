@@ -31,9 +31,37 @@ async function desired(userId: string) {
   return out;
 }
 
-export async function syncProctor(userId: string) {
+async function desiredPeriods(profile: any) {
+  const out = new Map<string, { date: string; body: any; hash: string }>();
+  const rows = await fetchAll(() => db.from("exam_periods").select("*").neq("status", "ended").order("id"));
+  const programs = await fetchAll(() => db.from("programs").select("id,department_id").order("id"));
+  const deptPrograms = new Set(programs.filter((p: any) => p.department_id === profile.department_id).map((p: any) => p.id));
+  const programDept = new Map(programs.map((p: any) => [p.id, p.department_id]));
+  const plusDay = (date: string) => new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10);
+  for (const p of rows) {
+    if (profile.role === "admin") {
+      if (p.status !== "approved") continue;
+    } else {
+      if (!profile.department_id || !(p.program_ids || []).some((id: string) => deptPrograms.has(id))) continue;
+      if (p.status !== "approved" && !(p.dept_approvals || []).includes(profile.department_id)) continue;
+    }
+    const body = {
+      summary: `Exam period: ${p.name}`,
+      description: "Added by Accord",
+      start: { date: p.start_date },
+      end: { date: plusDay(p.end_date) },
+    };
+    const departments = profile.role === "head"
+      ? [profile.department_id]
+      : [...new Set((p.program_ids || []).map((id: string) => programDept.get(id)).filter(Boolean))].sort();
+    const hash = JSON.stringify({ name: p.name, start_date: p.start_date, end_date: p.end_date, departments });
+    out.set(`period:${p.id}`, { date: p.start_date, body, hash });
+  }
+  return out;
+}
+
+async function syncEvents(userId: string, want: Map<string, { date: string; body: any; hash: string }>) {
   const token = await accessToken(userId); if (!token) return;
-  const want = await desired(userId);
   const { data: have } = await db.from("calendar_events").select("*").eq("user_id", userId);
   const haveBy = new Map<string, any>((have || []).map((e: any) => [e.block_key, e]));
   const today = manilaToday();
@@ -43,7 +71,23 @@ export async function syncProctor(userId: string) {
     const r = await gfetch(token, "", "POST", w.body);
     if (r.ok) { const j: any = await r.json(); await db.from("calendar_events").upsert({ user_id: userId, block_key: key, event_id: j.id, hash: w.hash, exam_date: w.date }); }
   }
-  for (const e of have || []) { if (want.has(e.block_key) || e.exam_date < today) continue; const r = await gfetch(token, `/${e.event_id}`, "DELETE"); if (r.ok || r.status === 404 || r.status === 410) await db.from("calendar_events").delete().eq("user_id", userId).eq("block_key", e.block_key); }
+  for (const e of have || []) {
+    if (want.has(e.block_key) || (!e.block_key.startsWith("period:") && e.exam_date < today)) continue;
+    const r = await gfetch(token, `/${e.event_id}`, "DELETE");
+    if (r.ok || r.status === 404 || r.status === 410) await db.from("calendar_events").delete().eq("user_id", userId).eq("block_key", e.block_key);
+  }
+}
+
+export async function syncProctor(userId: string) {
+  await syncEvents(userId, await desired(userId));
+}
+
+export async function syncUser(userId: string) {
+  const { data: profile } = await db.from("profiles").select("id,role,department_id").eq("id", userId).maybeSingle();
+  if (!profile) return;
+  if (profile.role === "proctor") return syncProctor(userId);
+  if (profile.role === "admin" || profile.role === "head")
+    await syncEvents(userId, await desiredPeriods(profile));
 }
 
 export async function syncProctors(ids: (string | null | undefined)[]) {
@@ -53,7 +97,7 @@ export async function syncProctors(ids: (string | null | undefined)[]) {
 }
 export async function syncAllLinked() {
   const { data } = await db.from("calendar_links").select("user_id"); const ids = (data || []).map((l: any) => l.user_id as string);
-  for (let i = 0; i < ids.length; i += 5) await Promise.allSettled(ids.slice(i, i + 5).map((id) => syncProctor(id)));
+  for (let i = 0; i < ids.length; i += 5) await Promise.allSettled(ids.slice(i, i + 5).map((id) => syncUser(id)));
 }
 export async function disconnect(userId: string) {
   const token = await accessToken(userId); const { data } = await db.from("calendar_events").select("event_id,exam_date").eq("user_id", userId);

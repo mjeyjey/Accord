@@ -63,6 +63,8 @@ export default function Requests() {
       const r = await api.action("accept", {
         schedule_ids: list.map((x) => x.id),
       });
+      const gone = new Set(list.map((x) => x.id));
+      setRows((cur) => (cur || []).filter((x) => !gone.has(x.id)));
       ui.toast.success(
         r.skipped
           ? `${r.accepted} accepted, ${r.skipped} skipped.`
@@ -156,6 +158,7 @@ export default function Requests() {
                 {groupBy(g.rows, (r) => r.section_id).map((days) => {
                   const f = days[0];
                   const ok = days.filter((d) => d.can_accept);
+                  const allKey = ok.map((d) => d.id).join();
                   return (
                     <div className="yearcard" key={f.section_id + g.key}>
                       <div className="yc-head">
@@ -184,7 +187,7 @@ export default function Requests() {
                               <button
                                 className="sm"
                                 disabled={!!busy || locked}
-                                aria-busy={locked}
+                                aria-busy={busy === r.id}
                                 onClick={() =>
                                   take(
                                     [r],
@@ -204,7 +207,7 @@ export default function Requests() {
                       {ok.length > 1 && (
                         <button
                           disabled={!!busy || locked}
-                          aria-busy={locked}
+                          aria-busy={busy === allKey}
                           onClick={() =>
                             take(
                               ok,
@@ -213,7 +216,7 @@ export default function Requests() {
                             )
                           }
                         >
-                          {busy
+                          {busy === allKey
                             ? "Saving…"
                             : `Take all ${ok.length} available days`}
                         </button>

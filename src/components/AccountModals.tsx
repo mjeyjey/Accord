@@ -228,7 +228,7 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
       <div className="tabs">
         <button type="button" className={tab === 'password' ? 'on' : ''} onClick={() => setTab('password')}>Change password</button>
         <button type="button" className={tab === 'theme' ? 'on' : ''} onClick={() => setTab('theme')}>Theme</button>
-        {me.role === 'proctor' && <button type="button" className={tab === 'calendar' ? 'on' : ''} onClick={() => setTab('calendar')}>Calendar</button>}
+        <button type="button" className={tab === 'calendar' ? 'on' : ''} onClick={() => setTab('calendar')}>Calendar</button>
       </div>
 
       {tab === 'theme' && <>
@@ -247,7 +247,7 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
         </div>
       </>}
 
-      {tab === 'calendar' && me.role === 'proctor' && <CalendarTab />}
+      {tab === 'calendar' && <CalendarTab role={me.role} />}
 
       {tab === 'password' && (
         <form id="pwform" onSubmit={submit} noValidate>
@@ -278,7 +278,7 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
   );
 }
 
-function CalendarTab() {
+function CalendarTab({ role }: { role: string }) {
   const ui = useUi();
   const [st, setSt] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -301,11 +301,16 @@ function CalendarTab() {
   };
   if (!st) return <p className="muted">Loading…</p>;
   return <>
-    <p className="muted" style={{ marginTop: 0 }}>When an exam period is approved, your assigned exams are added to your Google Calendar automatically. Replacements, room and time changes update it too.</p>
+    <p className="muted" style={{ marginTop: 0 }}>
+      {role === 'admin' ? 'Every exam period is added to your Google Calendar.'
+        : role === 'head' ? 'Exam periods of your department are added to your Google Calendar.'
+        : 'Your assigned and accepted exams are added to your Google Calendar.'}{' '}
+      Approved schedules are added right away, and later changes update automatically.
+    </p>
     {!st.configured && <div className="alert error">Google Calendar is not set up on the server yet. Ask the administrator.</div>}
     {st.connected ? <><div className="alert ok">Connected{st.email ? ` as ${st.email}` : ''}.</div><div className="row">
-      <button disabled={busy} onClick={() => run('sync', 'Calendar updated')}>Sync now</button>
+      <button disabled={busy} onClick={() => run('sync', 'Calendar synced')}>Sync now</button>
       <button className="ghost red" disabled={busy} onClick={() => run('disconnect', 'Google Calendar disconnected')}>Disconnect</button>
-    </div></> : <button disabled={busy || !st.configured} onClick={connect}>Connect Google Calendar</button>}
+    </div></> : <button disabled={busy || !st.configured} onClick={connect}>Sync to Google Calendar</button>}
   </>;
 }

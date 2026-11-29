@@ -12,7 +12,7 @@ const fmt = (d) =>
     month: "short",
     day: "numeric",
   });
-function SectionCard({ days, history, onFlag, disabled }) {
+function SectionCard({ days, history, onFlag, onRelease, disabled }) {
   const f = days[0][0];
   const sameRoom =
     new Set(days.map((g) => g[0].room?.name || "")).size === 1 && !!f.room;
@@ -60,19 +60,25 @@ function SectionCard({ days, history, onFlag, disabled }) {
                   </span>
                 ))}
               </div>
-              {!history &&
-                (a.emergency ? (
-                  <Badge tone="red">Flagged, waiting for a replacement</Badge>
-                ) : (
-                  <button
-                    className="ghost red sm"
-                    disabled={disabled}
-                    aria-busy={disabled}
-                    onClick={() => onFlag(a)}
-                  >
-                    Flag emergency
+              {!history && (
+                <div className="row">
+                  {a.emergency ? (
+                    <Badge tone="red">Flagged, waiting for a replacement</Badge>
+                  ) : (
+                    <button
+                      className="ghost red sm"
+                      disabled={disabled}
+                      aria-busy={disabled}
+                      onClick={() => onFlag(a)}
+                    >
+                      Flag emergency
+                    </button>
+                  )}
+                  <button className="ghost sm" disabled={disabled} onClick={() => onRelease(a)}>
+                    Remove
                   </button>
-                ))}
+                </div>
+              )}
             </li>
           );
         })}
@@ -144,6 +150,22 @@ export default function MySchedule() {
     try {
       await api.action("emergency", { schedule_id: r.id, note });
       ui.toast.success("Emergency sent. A replacement will be arranged.");
+      load();
+    } catch (e) {
+      ui.toast.error(e.message);
+    }
+  });
+  const release = guard(async (r) => {
+    const yes = await ui.confirm({
+      title: "Remove this assignment?",
+      message: "It becomes open again for other proctors. If it is close to the exam, flag an emergency instead.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!yes) return;
+    try {
+      await api.action("release", { schedule_id: r.id });
+      ui.toast.success("Removed. It is open for other proctors again.");
       load();
     } catch (e) {
       ui.toast.error(e.message);
@@ -242,6 +264,7 @@ export default function MySchedule() {
                         history={tab === "past"}
                         disabled={locked}
                         onFlag={flag}
+                        onRelease={release}
                       />
                     ))}
                   </div>

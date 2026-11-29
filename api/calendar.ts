@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { db, authenticate } from "./_lib.js";
-import { syncProctor, accessToken, disconnect } from "./_gcal.js";
+import { syncUser, accessToken, disconnect } from "./_gcal.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const me = await authenticate(req, res); if (!me) return;
@@ -17,9 +17,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const access = await accessToken(me.id);
       const ok = access && (await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=1", { headers: { Authorization: `Bearer ${access}` } })).ok;
       if (!ok) { await db.from("calendar_links").delete().eq("user_id", me.id); return res.status(400).json({ error: "Calendar access was not granted. On the Google screen, tick the box that lets Accord see and edit calendar events." }); }
-      await syncProctor(me.id); return res.json({ ok: true });
+      await syncUser(me.id); return res.json({ ok: true });
     }
-    if (b.action === "sync") { await syncProctor(me.id); return res.json({ ok: true }); }
+    if (b.action === "sync") { await syncUser(me.id); return res.json({ ok: true }); }
     if (b.action === "disconnect") { await disconnect(me.id); return res.json({ ok: true }); }
     return res.status(400).json({ error: "Unknown action" });
   } catch (e: any) { return res.status(400).json({ error: e?.message || "Server error" }); }

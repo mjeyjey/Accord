@@ -444,7 +444,7 @@ export default function Overview({ conflicts = 0 }) {
       </div>
 
       <div className="two">
-        <section className="card">
+        <section className="card epp">
           <div className="card-head">
             <h3>Exams per program</h3>
             <Help

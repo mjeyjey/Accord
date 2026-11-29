@@ -156,13 +156,13 @@ export const manilaToday = () => new Date(Date.now() + 8 * 3600000).toISOString(
 let lastSweep = 0;
 // Moves every exam period whose END date has passed to status "ended" and tells the admin and the heads involved.
 export async function closeEndedPeriods() {
-  if (Date.now() - lastSweep < 60000) return;
+  if (Date.now() - lastSweep < 60000) return false;
   lastSweep = Date.now();
   const { data: due } = await db.from('exam_periods').select('id').lt('end_date', manilaToday()).neq('status', 'ended');
-  if (!due?.length) return;
+  if (!due?.length) return false;
   const { data: ended } = await db.from('exam_periods').update({ status: 'ended' })
     .in('id', due.map((p: any) => p.id)).neq('status', 'ended').select('id,name,start_date,end_date,program_ids');
-  if (!ended?.length) return;
+  if (!ended?.length) return false;
   const [managers, progs] = await Promise.all([
     fetchAll(() => db.from('profiles').select('id,role,department_id').in('role', ['admin', 'head']).eq('status', 'active').order('id')),
     fetchAll(() => db.from('programs').select('id,department_id').order('id')),
@@ -177,6 +177,7 @@ export async function closeEndedPeriods() {
           body: `"${p.name}" (${p.start_date} to ${p.end_date}) has ended and was moved to History.` });
   }
   if (rows.length) { const { notify } = await import('./_notify'); await notify(rows); }
+  return true;
 }
 
 // Open (TBA) batches can be accepted until N hours before the first exam starts (Manila time).

@@ -210,6 +210,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.json({ ok: true, accepted, skipped: skipped.length });
     }
 
+    // ---- Proctor: give an assignment back (it becomes open again)
+    if (action === "release") {
+      if (me.role !== "proctor") return res.status(403).json({ error: "Only proctors can use this" });
+      const { data: s } = await db.from("schedules")
+        .select("id,proctor_id,status,section_id,exam_date,period_id,program:programs(code,department_id),section:sections(name,year_level)")
+        .eq("id", b.schedule_id).single();
+      if (!s || s.proctor_id !== me.id || s.status !== "scheduled")
+        return res.status(404).json({ error: "Assignment not found" });
+      const { data: period } = await db.from("exam_periods").select("*").eq("id", s.period_id).single();
+      if (!period || period.status === "ended") return res.status(400).json({ error: "This exam period has ended" });
+      const batch = await batchOf(s);
+      if (!batch.length) return res.status(404).json({ error: "Assignment not found" });
+      const hours = cutoffHours(period);
+      if (acceptClosed(s.exam_date, batch[0].start_time, hours))
+        return res.status(409).json({ error: "It is too close to the exam to remove this. Flag an emergency instead." });
+      const ids = batch.map((r: any) => r.id);
+      const { error } = await db.from("schedules").update({ proctor_id: null, emergency: false, emergency_note: null })
+        .in("id", ids).eq("proctor_id", me.id);
+      if (error) throw error;
+      await log(me, "release assignment", "schedules", { section_id: s.section_id, date: s.exam_date });
+      const managers = await fetchAll(() => db.from("profiles").select("id,role,department_id").in("role", ["admin", "head"]).eq("status", "active").order("id"));
+      const to = managers.filter((p: any) => p.role === "admin" || p.department_id === (s as any).program?.department_id);
+      const label = `${(s as any).program?.code} ${(s as any).section?.year_level}${(s as any).section?.name}`;
+      if (to.length) await notify(to.map((p: any) => ({ user_id: p.id, kind: "requests", title: "Assignment released", body: `${me.full_name} removed themselves from ${label} on ${s.exam_date}. It is open for other proctors.` })));
+      await afterChange([me.id]);
+      return res.json({ ok: true });
+    }
+
     if (me.role === "proctor" && (action === "proctor_subjects" || action === "set_proctor_subjects")) b.proctor_id = me.id;
     else if (me.role === "proctor" && action !== "subject_catalog")
       return res.status(403).json({ error: "Not allowed" });
@@ -250,6 +278,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const { error } = await db.from("exam_periods").update({ dept_approvals: [...set] }).eq("id", p.id);
         if (error) throw error;
         await log(me, approve ? "approve" : "revoke approval", "exam_periods", { period: p.name });
+        await afterChange("all");
         return res.json({ ok: true, status: p.status });
       }
       if (me.role !== "admin") return res.status(403).json({ error: "Not allowed" });

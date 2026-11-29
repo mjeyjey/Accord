@@ -55,6 +55,7 @@ export default function App() {
   const { pathname } = useLocation();
   const nav = useNavigate();
   const [notes, setNotes] = useState([]);
+  const [local, setLocal] = useState([]);
   const [showNotes, setShowNotes] = useState(false);
   const [bulls, setBulls] = useState([]);
   const [showBull, setShowBull] = useState(false);
@@ -68,6 +69,18 @@ export default function App() {
   useEffect(() => {
     if (me)
       setSeenTs(Number(localStorage.getItem(`accord-bull-${me.id}`) || 0));
+  }, [me?.id]);
+  useEffect(() => {
+    if (!me) { setLocal([]); return; }
+    const key = `accord-local-notes-${me.id}`;
+    try { setLocal(JSON.parse(localStorage.getItem(key) || "[]")); } catch { setLocal([]); }
+    return ui.subscribe((t) => {
+      setLocal((l) => {
+        const next = [{ id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, local: true, kind: "local", title: t.text, body: null, read: false, created_at: new Date().toISOString() }, ...l].slice(0, 50);
+        try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* ignore */ }
+        return next;
+      });
+    });
   }, [me?.id]);
   useEffect(() => {
     if (!me || me.tour_seen_at) return;
@@ -103,13 +116,14 @@ export default function App() {
           if (unread.length)
             ui.toast.info(
               `You have ${unread.length} unread notification${unread.length === 1 ? "" : "s"}.`,
+              false,
             );
         } else {
           unread
             .filter((n) => !seen.current.has(n.id))
             .slice(0, 3)
             .forEach((n) =>
-              ui.toast.info(`${n.title}${n.body ? ": " + n.body : ""}`),
+              ui.toast.info(`${n.title}${n.body ? ": " + n.body : ""}`, false),
             );
         }
         seen.current = new Set(list.map((n) => n.id));
@@ -140,7 +154,7 @@ export default function App() {
     try { g = JSON.parse(sessionStorage.getItem("accord-gtoken") || "null"); } catch { /* ignore */ }
     if (!g?.token) return;
     api.post("calendar", { action: "connect", refresh_token: g.token, google_email: g.email })
-      .then(() => { sessionStorage.removeItem("accord-gtoken"); ui.toast.success("Google Calendar connected"); })
+      .then(() => { sessionStorage.removeItem("accord-gtoken"); ui.toast.success("Calendar synced"); })
       .catch((e) => { if (e.code !== "otp") { sessionStorage.removeItem("accord-gtoken"); ui.toast.error(e.message); } });
   };
   const loadMe = async (signedIn) => {
@@ -225,7 +239,13 @@ export default function App() {
     await api.otp({ action: "logout" }).catch(() => {});
     supabase.auth.signOut({ scope: "local" });
   });
-  const unread = notes.filter((n) => !n.read).length;
+  const allNotes = [...notes, ...local].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const unread = allNotes.filter((n) => !n.read).length;
+  const markLocal = (fn) => setLocal((l) => {
+    const next = fn(l);
+    try { localStorage.setItem(`accord-local-notes-${me.id}`, JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  });
   const routeOf = (n) =>
     n.kind === "emergency"
       ? "/#emergencies"
@@ -245,6 +265,7 @@ export default function App() {
                   ? "/periods?filter=issues"
                 : null;
   const openNote = (n) => {
+    if (n.local) { markLocal((l) => l.map((x) => (x.id === n.id ? { ...x, read: true } : x))); return; }
     if (!n.read) {
       setNotes((l) => l.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
       api.update("notifications", n.id, { read: true }).catch(() => {});
@@ -290,6 +311,7 @@ export default function App() {
         api.update("notifications", n.id, { read: true }).catch(() => {}),
       );
     setNotes((l) => l.map((x) => ({ ...x, read: true })));
+    markLocal((l) => l.map((x) => ({ ...x, read: true })));
   };
   const finishTour = () => {
     setTourOn(false);
@@ -360,7 +382,7 @@ export default function App() {
 
         <NotificationPanel
           open={showNotes}
-          notes={notes}
+          notes={allNotes}
           onClose={() => setShowNotes(false)}
           onOpen={openNote}
           onReadAll={readAll}

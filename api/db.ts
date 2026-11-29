@@ -311,7 +311,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mine = me.role === "proctor";
 
   try {
-    if (table === "exam_periods" || table === "notifications") await closeEndedPeriods();
+    if (table === "exam_periods" || table === "notifications") {
+      const endedPeriods = await closeEndedPeriods();
+      if (endedPeriods) await syncAllLinked().catch(() => {});
+    }
     if (req.method === "GET") {
       let rows = await fetchAll(() => {
         let q: any = db.from(table).select(rule.select);
@@ -445,6 +448,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .select()
         .single();
       if (error) throw error;
+      if (table === "exam_periods") await syncAllLinked().catch(() => {});
       if (table === "profiles") clearAuthCache(id);
       if (table === "profiles" && old.status === "pending" && body.status === "active" && old.email)
         await sendMail(old.email, "Your Accord account was approved",

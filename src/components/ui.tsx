@@ -33,10 +33,11 @@ interface PromptOpts {
 }
 interface Ui {
   toast: {
-    success: (t: string) => void;
+    success: (t: string, log?: boolean) => void;
     error: (t: string) => void;
-    info: (t: string) => void;
+    info: (t: string, log?: boolean) => void;
   };
+  subscribe: (fn: (t: { kind: Kind; text: string }) => void) => () => void;
   confirm: (o: ConfirmOpts) => Promise<boolean>;
   prompt: (o: PromptOpts) => Promise<string | null>;
 }
@@ -205,20 +206,23 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [val, setVal] = useState("");
   const [verr, setVerr] = useState("");
   const n = useRef(0);
+  const subs = useRef(new Set<(t: { kind: Kind; text: string }) => void>());
 
-  const push = useCallback((kind: Kind, text: string) => {
+  const push = useCallback((kind: Kind, text: string, log = true) => {
     const id = ++n.current;
     setToasts((t) => [...t, { id, kind, text }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4500);
+    if (log && kind !== "error") subs.current.forEach((f) => f({ kind, text }));
   }, []);
 
   const ui = useMemo<Ui>(
     () => ({
       toast: {
-        success: (t) => push("success", t),
-        error: (t) => push("error", t),
-        info: (t) => push("info", t),
+        success: (t, log) => push("success", t, log),
+        error: (t) => push("error", t, false),
+        info: (t, log) => push("info", t, log),
       },
+      subscribe: (fn) => { subs.current.add(fn); return () => { subs.current.delete(fn); }; },
       confirm: (o) =>
         new Promise<boolean>((done) => setDlg({ kind: "confirm", o, done })),
       prompt: (o) =>

@@ -27,6 +27,7 @@ const ACTIONS = {
   "edit batch": { label: "Edited block", tone: "blue" },
   "import curriculum": { label: "Curriculum import", tone: "blue" },
   "accept assignment": { label: "Accepted", tone: "green" },
+  "release assignment": { label: "Released", tone: "amber" },
   restore: { label: "Restored", tone: "green" },
   purge: { label: "Purged", tone: "red" },
   approve: { label: "Approved", tone: "green" },
@@ -86,6 +87,8 @@ function describe(r) {
       return `Imported the curriculum of ${d.program}: ${d.added} added, ${d.updated} updated, ${d.removed} removed`;
     case "accept assignment":
       return `A proctor accepted an open assignment on ${d.date}`;
+    case "release assignment":
+      return `A proctor removed themselves from an assignment on ${d.date}`;
     case "restore":
       return `Restored the ${what} “${d.label || d.id}”`;
     case "purge":
