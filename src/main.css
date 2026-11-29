@@ -454,6 +454,7 @@ nav a.active, aside, aside:hover, aside:focus-within { box-shadow: none !importa
 .tipcard { display: flex; align-items: center; gap: 14px; padding: 16px 20px; margin-bottom: 20px; border-radius: 20px; background: var(--white); box-shadow: var(--shadow); }
 .tipcard p { margin: 0; color: var(--muted); }
 .tipico { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 14px; background: var(--ice-soft); color: var(--blue); }
+.tipico--plain { background: transparent; }
 .daychips { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
 .dchipbtn { position: relative; flex-direction: column; gap: 0; padding: 10px 4px; border-radius: 16px; background: var(--ice-faint); color: var(--ink); border: 1.5px solid var(--line); line-height: 1.25; }
 .dchipbtn:hover { background: var(--ice-soft); border-color: var(--teal); }

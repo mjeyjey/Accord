@@ -105,7 +105,7 @@ export default function Requests() {
   return (
     <>
       <section className="tipcard">
-        <span className="tipico">
+        <span className="tipico tipico--plain">
           <Icon name="flag" />
         </span>
         <p>
