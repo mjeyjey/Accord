@@ -477,7 +477,7 @@ nav a.active, aside, aside:hover, aside:focus-within { box-shadow: none !importa
 .winchip button:hover { background: var(--red-soft); color: var(--red); }
 
 /* ===== login: single centered card ===== */
-.auth.solo { grid-template-columns: 1fr; place-items: center; }
+.auth.solo { grid-template-columns: 1fr; place-items: center; overflow-x: hidden; overflow-y: auto; }
 .auth-center { position: relative; z-index: 1; width: 100%; max-width: 430px; padding: 28px 16px;
   display: flex; flex-direction: column; align-items: center; gap: 22px; }
 .brand { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: #fff; }
@@ -577,6 +577,8 @@ button[aria-busy="true"] { pointer-events: none; }
 
 .auth-contact { margin: 0; text-align: center; font-size: 13px; color: var(--ice); }
 .auth-contact a { color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.auth-legal { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
+.auth-legal a { color: var(--link); font-weight: 600; text-underline-offset: 3px; }
 
 .btxt { display: inline; }
 @media (max-width: 600px) {
