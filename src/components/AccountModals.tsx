@@ -5,7 +5,7 @@ import { ACCENTS, getTheme, saveTheme, Theme } from '../lib/theme';
 import RowMenu from './RowMenu';
 import { passwordProblem, PASSWORD_RULE } from '../lib/password';
 import SubjectPicker from './SubjectPicker';
-import { supabase, GOOGLE_OPTS } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 
 
 // Crop to a square and shrink, so the picture is stored as a small data URL in the profile row.
@@ -292,7 +292,11 @@ function CalendarTab() {
   };
   const connect = async () => {
     setBusy(true);
-    const { error } = await supabase.auth.linkIdentity({ provider: 'google', options: { ...GOOGLE_OPTS, redirectTo: window.location.origin } });
+    const { error } = await supabase.auth.linkIdentity({ provider: 'google', options: {
+      scopes: 'https://www.googleapis.com/auth/calendar.events',
+      queryParams: { access_type: 'offline', prompt: 'consent' },
+      redirectTo: window.location.origin,
+    } });
     if (error) { ui.toast.error(error.message); setBusy(false); }
   };
   if (!st) return <p className="muted">Loading…</p>;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase, GOOGLE_OPTS } from "../lib/supabase";
+import { supabase } from "../lib/supabase";
 import { LogoMark } from "../components/Logo";
 import { Field, Modal, useLock } from "../components/ui";
 import SignupModal from "../components/SignupModal";
@@ -32,7 +32,7 @@ export default function Login({ notice }) {
   const [locked, guard] = useLock();
   const google = async () => {
     if (!agree) return setErrs({ ...errs, agree: "Please agree to the Terms and Conditions to continue" });
-    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { ...GOOGLE_OPTS, redirectTo: window.location.origin } });
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
     if (error) setFormErr(error.message);
   };
   const submit = guard(async (e) => {
@@ -134,6 +134,8 @@ export default function Login({ notice }) {
         <p className="auth-contact">
           Concerns? Email{" "}
           <a href="mailto:accord.laconcepcioncollege@gmail.com">accord.laconcepcioncollege@gmail.com</a>
+          <br />
+          <a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a>
         </p>
       </main>
 

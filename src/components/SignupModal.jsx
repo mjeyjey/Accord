@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { supabase, GOOGLE_OPTS } from "../lib/supabase";
+import { supabase } from "../lib/supabase";
 import { Field, Modal, useLock } from "./ui";
 import { passwordProblem, PASSWORD_RULE } from "../lib/password";
 import SubjectPicker from "./SubjectPicker";
@@ -134,7 +134,7 @@ export default function SignupModal({ onClose }) {
           {err && <div className="alert error">{err}</div>}
           {step === "form" ? (
             <>
-              <button type="button" className="ghost gbtn" style={{ marginBottom: 12 }} onClick={() => supabase.auth.signInWithOAuth({ provider: "google", options: { ...GOOGLE_OPTS, redirectTo: window.location.origin } })}>Sign up with Google (also connects your Calendar)</button>
+              <button type="button" className="ghost gbtn" style={{ marginBottom: 12 }} onClick={() => supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } })}>Sign up with Google</button>
               <p className="muted" style={{ marginTop: 0 }}>
                 {f.role === "head"
                   ? "Department head accounts must be approved by an admin before first login."
