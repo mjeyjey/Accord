@@ -149,19 +149,23 @@ export default function App() {
     await api.otp({ action: "logout" }).catch(() => {});
     await supabase.auth.signOut({ scope: "local" });
   };
-  const sendGoogleToken = () => {
-    let g = null;
-    try { g = JSON.parse(sessionStorage.getItem("accord-gtoken") || "null"); } catch { /* ignore */ }
-    if (!g?.token) return;
-    api.post("calendar", { action: "connect", refresh_token: g.token, google_email: g.email })
-      .then(() => { sessionStorage.removeItem("accord-gtoken"); ui.toast.success("Calendar synced"); })
-      .catch((e) => { if (e.code !== "otp") { sessionStorage.removeItem("accord-gtoken"); ui.toast.error(e.message); } });
-  };
+  useEffect(() => {
+    sessionStorage.removeItem("accord-gtoken"); // Remove the old OAuth-token handoff.
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("calendar");
+    if (!result) return;
+    url.searchParams.delete("calendar");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    if (result === "connected") ui.toast.success("Google Calendar connected and synced");
+    else if (result === "connected_retry") ui.toast.info("Calendar connected. Open Settings > Calendar and select Sync now.");
+    else if (result === "cancelled") ui.toast.info("Calendar connection cancelled.");
+    else ui.toast.error("Calendar connection failed. Check Settings and try again.");
+  }, []);
   const loadMe = async (signedIn) => {
     if (!signedIn) { setMe(null); setNeedOtp(false); setNeedProfile(false); setReady(true); return; }
     if (await expired()) { await expireSession(); setReady(true); return; }
     try {
-      setMe(await api.get("db?table=me")); setNeedOtp(false); setNeedProfile(false); setNotice(""); sendGoogleToken();
+      setMe(await api.get("db?table=me")); setNeedOtp(false); setNeedProfile(false); setNotice("");
     } catch (e) {
       if (e.code === "otp") { setMe(null); setNeedOtp(true); }
       else if (e.code === "noprofile") { setMe(null); setNeedProfile(true); }
@@ -172,10 +176,6 @@ export default function App() {
   useEffect(() => {
     // setTimeout avoids a supabase-js deadlock when calling auth inside this callback.
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
-      if (s?.provider_refresh_token) {
-        const g = s.user?.identities?.find((i) => i.provider === "google");
-        try { sessionStorage.setItem("accord-gtoken", JSON.stringify({ token: s.provider_refresh_token, email: g?.identity_data?.email || s.user?.email })); } catch { /* ignore */ }
-      }
       setTimeout(() => loadMe(!!s), 0);
     });
     return () => sub.subscription.unsubscribe();

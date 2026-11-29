@@ -52,7 +52,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (role === "proctor" && subject_codes.length)
     await db.from("proctor_subjects").insert(subject_codes.map((c) => ({ proctor_id: uid, subject_code: c })));
-  if (google && b.refresh_token) await db.from("calendar_links").upsert({ user_id: uid, refresh_token: String(b.refresh_token), google_email: b.google_email ? String(b.google_email) : email });
   await db.from("audit_log").insert({
     user_id: uid, user_name: full_name, action: "create", entity: "profiles",
     details: { full_name, role, self_signup: true, google, status: "pending" },

@@ -5,7 +5,6 @@ import { ACCENTS, getTheme, saveTheme, Theme } from '../lib/theme';
 import RowMenu from './RowMenu';
 import { passwordProblem, PASSWORD_RULE } from '../lib/password';
 import SubjectPicker from './SubjectPicker';
-import { supabase } from '../lib/supabase';
 
 
 // Crop to a square and shrink, so the picture is stored as a small data URL in the profile row.
@@ -85,7 +84,6 @@ export function ProfileModal({ me, onClose, onSaved, onEmailChanged }: {
     </Modal>
   );
 }
-
 function MySubjects({ me }: { me: Me }) {
   const ui = useUi();
   const [all, setAll] = useState<any[]>([]);
@@ -282,7 +280,12 @@ function CalendarTab({ role }: { role: string }) {
   const ui = useUi();
   const [st, setSt] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  const load = () => api.get('calendar').then(setSt).catch(() => setSt({ configured: false, connected: false }));
+  const [loadError, setLoadError] = useState('');
+  const load = async () => {
+    setLoadError('');
+    try { setSt(await api.get('calendar')); }
+    catch { setLoadError('Could not load Calendar settings. Please try again.'); }
+  };
   useEffect(() => { load(); }, []);
   const run = async (action: string, ok: string) => {
     setBusy(true);
@@ -292,25 +295,34 @@ function CalendarTab({ role }: { role: string }) {
   };
   const connect = async () => {
     setBusy(true);
-    const { error } = await supabase.auth.linkIdentity({ provider: 'google', options: {
-      scopes: 'https://www.googleapis.com/auth/calendar.events',
-      queryParams: { access_type: 'offline', prompt: 'consent' },
-      redirectTo: window.location.origin,
-    } });
-    if (error) { ui.toast.error(error.message); setBusy(false); }
+    try {
+      const result = await api.post('calendar', { action: 'connect' });
+      window.location.assign(result.url);
+    } catch (e: any) {
+      ui.toast.error(e.message);
+      setBusy(false);
+    }
   };
+  if (loadError) return <><div className="alert error">{loadError}</div><button disabled={busy} onClick={load}>Retry</button></>;
   if (!st) return <p className="muted">Loading…</p>;
   return <>
     <p className="muted" style={{ marginTop: 0 }}>
       {role === 'admin' ? 'Every exam period is added to your Google Calendar.'
         : role === 'head' ? 'Exam periods of your department are added to your Google Calendar.'
         : 'Your assigned and accepted exams are added to your Google Calendar.'}{' '}
-      Approved schedules are added right away, and later changes update automatically.
+      Generated schedules are marked tentative. Approval confirms them, and later changes sync automatically.
     </p>
     {!st.configured && <div className="alert error">Google Calendar is not set up on the server yet. Ask the administrator.</div>}
-    {st.connected ? <><div className="alert ok">Connected{st.email ? ` as ${st.email}` : ''}.</div><div className="row">
-      <button disabled={busy} onClick={() => run('sync', 'Calendar synced')}>Sync now</button>
-      <button className="ghost red" disabled={busy} onClick={() => run('disconnect', 'Google Calendar disconnected')}>Disconnect</button>
+    {st.connected ? <>
+      <div className="alert ok">Connected{st.email ? ` as ${st.email}` : ''}.</div>
+      {st.needs_reconnect && <div className="alert error">Reconnect to upgrade your previous Calendar authorization.</div>}
+      {st.last_sync_error && <div className="alert error">{st.last_sync_error}</div>}
+      {st.last_sync_at && <p className="muted">Last successful sync: {new Date(st.last_sync_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</p>}
+      <div className="row">
+      <button disabled={busy || !st.configured || st.needs_reconnect} onClick={() => run('sync', 'Calendar synced')}>Sync now</button>
+      <button className="ghost" disabled={busy || !st.configured} onClick={connect}>Reconnect</button>
+      <button className="ghost red" disabled={busy || !st.configured} onClick={async () => { if (await ui.confirm({ title: 'Disconnect Google Calendar?', message: 'Remove future Accord events and stop synchronization?', confirmLabel: 'Disconnect' })) await run('disconnect', 'Google Calendar disconnected'); }}>Disconnect</button>
+      <button className="ghost sm" disabled={busy || !st.configured} onClick={async () => { if (await ui.confirm({ title: 'Disconnect and keep events?', message: 'Accord will forget this connection. Existing calendar events remain and must be removed manually; reconnecting may create duplicates.', confirmLabel: 'Disconnect' })) await run('disconnect_keep', 'Disconnected; existing events were kept'); }}>Disconnect, keep events</button>
     </div></> : <button disabled={busy || !st.configured} onClick={connect}>Sync to Google Calendar</button>}
   </>;
 }

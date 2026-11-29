@@ -6,7 +6,7 @@ import { sendMail, emailLayout } from "./_otp.js";
 import { endOf, hhmm, MAX_PER_DAY } from "./_scheduler.js";
 import { passwordProblem } from "./_password.js";
 import { notify } from "./_notify.js";
-import { syncAllLinked } from "./_gcal.js";
+import { syncAllLinked, syncProctors } from "./_gcal.js";
 
 const ALL: Role[] = ["admin", "head", "proctor"];
 const MGR: Role[] = ["admin", "head"];
@@ -288,6 +288,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const { error: deleteError } = await db.from("trash").delete().eq("id", id);
         if (deleteError) throw deleteError;
         await log(me, "restore", item.entity, { id, label: item.label });
+        await syncAllLinked().catch(() => {});
         return res.json({ ok: true });
       }
       if (req.method === "DELETE") {
@@ -394,6 +395,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (error) throw error;
       await log(me, "create", table, body);
       if (table === "exam_periods") { try { await announcePeriod(me, data); } catch { /* do not block creation */ } }
+      if (table === "schedules") await syncProctors([data.proctor_id]).catch(() => {});
       return res.status(201).json(data);
     }
 
@@ -448,7 +450,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .select()
         .single();
       if (error) throw error;
-      if (table === "exam_periods") await syncAllLinked().catch(() => {});
+      if (table === "schedules") await syncProctors([old.proctor_id, data.proctor_id]).catch(() => {});
+      else if (["exam_periods", "departments", "programs", "subjects", "sections", "rooms", "profiles"].includes(table)) await syncAllLinked().catch(() => {});
       if (table === "profiles") clearAuthCache(id);
       if (table === "profiles" && old.status === "pending" && body.status === "active" && old.email)
         await sendMail(old.email, "Your Accord account was approved",
@@ -475,7 +478,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (error) throw error;
       }
       await log(me, "delete", table, { id });
-      if (table === "exam_periods") await syncAllLinked().catch(() => {});
+      if (table === "schedules") await syncProctors([old.proctor_id]).catch(() => {});
+      else if (["exam_periods", "departments", "programs", "subjects", "sections", "rooms"].includes(table)) await syncAllLinked().catch(() => {});
       return res.json({ ok: true });
     }
     return res.status(405).end();

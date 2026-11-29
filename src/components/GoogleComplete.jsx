@@ -21,16 +21,15 @@ export default function GoogleComplete({ onCancel }) {
     if (!f.full_name.trim()) return setErr("Enter your name");
     if (f.role === "head" && !f.department_id) return setErr("Choose the department you lead");
     if (!f.agree) return setErr("Please agree to the Terms and Conditions");
-    let saved = {}; try { saved = JSON.parse(sessionStorage.getItem("accord-gtoken") || "{}") || {}; } catch { /* ignore */ }
     try {
-      await api.post("signup", { google: true, full_name: f.full_name, role: f.role, department_id: f.department_id || null, subject_codes: f.role === "proctor" ? f.subject_codes : [], refresh_token: saved.token, google_email: saved.email });
-      sessionStorage.removeItem("accord-gtoken"); setDone(true);
+      await api.post("signup", { google: true, full_name: f.full_name, role: f.role, department_id: f.department_id || null, subject_codes: f.role === "proctor" ? f.subject_codes : [] });
+      setDone(true);
     } catch (x) { setErr(x.message); }
   });
   return <div className="auth solo"><main className="auth-center">
     <div className="brand"><LogoMark size={76} /><h1>Accord</h1><small>La Concepcion College</small></div>
     <form className="auth-card" onSubmit={submit} noValidate>
-      {done ? <><h2>Request sent</h2><p className="sub">An admin {f.role === "head" ? "" : "or your department head "}will approve your account. Then sign in with Google and your exams will appear in your calendar.</p><button type="button" onClick={onCancel}>Back to login</button></> : <>
+      {done ? <><h2>Request sent</h2><p className="sub">An admin {f.role === "head" ? "" : "or your department head "}will approve your account. After approval, sign in and connect your calendar in Settings &gt; Calendar.</p><button type="button" onClick={onCancel}>Back to login</button></> : <>
         <div><h2>Finish your account</h2><p className="sub">Signed in with Google. Tell us a bit more.</p></div>
         {err && <div className="alert error">{err}</div>}
         <Field label="I am a *"><select value={f.role} onChange={(e) => set("role", e.target.value)}><option value="proctor">Proctor</option><option value="head">Department head</option></select></Field>

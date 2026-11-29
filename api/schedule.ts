@@ -111,7 +111,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             db
               .from("schedules")
               .select(
-                "id,section_id,room_id,period_id,exam_date,start_time,end_time,section:sections(name,year_level),subject:subjects(code),room:rooms(name,floor),program:programs(code)",
+                "id,section_id,room_id,period_id,exam_date,start_time,end_time,section:sections(name,year_level),subject:subjects(code),room:rooms(name,floor),program:programs(code,department_id,department:departments(code,name,logo_url))",
               )
               .eq("status", "scheduled")
               .is("proctor_id", null)
@@ -158,6 +158,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               period_id: f.period_id,
               period: { id: p.id, name: p.name, semester: p.semester, start_date: p.start_date, end_date: p.end_date },
               program: f.program?.code,
+              department_id: f.program?.department_id || null,
+              department_code: f.program?.department?.code || "Unassigned",
+              department_name: f.program?.department?.name || "",
+              department_logo: f.program?.department?.logo_url || null,
               year: f.section?.year_level,
               exam_date: f.exam_date,
               start: hhmm(f.start_time),
