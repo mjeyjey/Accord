@@ -5,6 +5,7 @@ import { ACCENTS, getTheme, saveTheme, Theme } from '../lib/theme';
 import RowMenu from './RowMenu';
 import { passwordProblem, PASSWORD_RULE } from '../lib/password';
 import SubjectPicker from './SubjectPicker';
+import { supabase, GOOGLE_OPTS } from '../lib/supabase';
 
 
 // Crop to a square and shrink, so the picture is stored as a small data URL in the profile row.
@@ -182,7 +183,7 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
   const [wait, setWait] = useState(0);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'password' | 'theme'>('password');
+  const [tab, setTab] = useState<'password' | 'theme' | 'calendar'>('password');
   const [theme, setTheme] = useState<Theme>(getTheme);
   const changeTheme = (next: Theme) => { setTheme(next); saveTheme(next); };
 
@@ -227,6 +228,7 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
       <div className="tabs">
         <button type="button" className={tab === 'password' ? 'on' : ''} onClick={() => setTab('password')}>Change password</button>
         <button type="button" className={tab === 'theme' ? 'on' : ''} onClick={() => setTab('theme')}>Theme</button>
+        {me.role === 'proctor' && <button type="button" className={tab === 'calendar' ? 'on' : ''} onClick={() => setTab('calendar')}>Calendar</button>}
       </div>
 
       {tab === 'theme' && <>
@@ -244,6 +246,8 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
             style={{ background: colors[0] }} onClick={() => changeTheme({ ...theme, accent: name })} />)}
         </div>
       </>}
+
+      {tab === 'calendar' && me.role === 'proctor' && <CalendarTab />}
 
       {tab === 'password' && (
         <form id="pwform" onSubmit={submit} noValidate>
@@ -272,4 +276,32 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
       )}
     </Modal>
   );
+}
+
+function CalendarTab() {
+  const ui = useUi();
+  const [st, setSt] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.get('calendar').then(setSt).catch(() => setSt({ configured: false, connected: false }));
+  useEffect(() => { load(); }, []);
+  const run = async (action: string, ok: string) => {
+    setBusy(true);
+    try { await api.post('calendar', { action }); ui.toast.success(ok); await load(); }
+    catch (e: any) { ui.toast.error(e.message); }
+    setBusy(false);
+  };
+  const connect = async () => {
+    setBusy(true);
+    const { error } = await supabase.auth.linkIdentity({ provider: 'google', options: { ...GOOGLE_OPTS, redirectTo: window.location.origin } });
+    if (error) { ui.toast.error(error.message); setBusy(false); }
+  };
+  if (!st) return <p className="muted">Loading…</p>;
+  return <>
+    <p className="muted" style={{ marginTop: 0 }}>When an exam period is approved, your assigned exams are added to your Google Calendar automatically. Replacements, room and time changes update it too.</p>
+    {!st.configured && <div className="alert error">Google Calendar is not set up on the server yet. Ask the administrator.</div>}
+    {st.connected ? <><div className="alert ok">Connected{st.email ? ` as ${st.email}` : ''}.</div><div className="row">
+      <button disabled={busy} onClick={() => run('sync', 'Calendar updated')}>Sync now</button>
+      <button className="ghost red" disabled={busy} onClick={() => run('disconnect', 'Google Calendar disconnected')}>Disconnect</button>
+    </div></> : <button disabled={busy || !st.configured} onClick={connect}>Connect Google Calendar</button>}
+  </>;
 }

@@ -8,6 +8,7 @@ import { exportTable } from "../lib/exportTable";
 import { exportReport } from "../lib/exportReport";
 import { SEM, todayIso } from "../lib/periods";
 import CountUp from "../components/CountUp";
+import { useMinWait } from "../lib/useMinWait";
 const TBA = "To be announced";
 const Card = ({ title, icon, info, insight, children }) => (
   <section className="card rpt">
@@ -64,6 +65,7 @@ export default function Reports() {
         setAll([]);
       });
   }, []);
+  const show = useMinWait(all !== null);
   const rows = (all || []).filter((x) => x.period_id === sel);
   const ok = rows.filter((x) => x.status === "scheduled");
   const bad = rows.filter((x) => x.status === "unscheduled");
@@ -183,7 +185,7 @@ export default function Reports() {
     ["Rooms used", perRoom.length, "door", ""],
     ["Proctors used", perProctor.length, "users", ""],
   ];
-  if (all === null)
+  if (!show)
     return (
       <>
         <div className="grid">

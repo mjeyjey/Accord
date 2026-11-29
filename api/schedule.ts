@@ -1,6 +1,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { db, authenticate, log, fetchAll, toTrash, acceptClosed, cutoffHours, manilaToday } from "./_lib.js";
 import { notify } from "./_notify.js";
+import { checkConflicts } from "./_conflicts.js";
+import { syncProctors, syncAllLinked } from "./_gcal.js";
 import {
   buildSchedule,
   examDates,
@@ -30,6 +32,10 @@ const batchOf = (s: any) =>
 const teachesOf = async (pid: string) => new Set<string>((await fetchAll(() =>
   db.from("proctor_subjects").select("subject_code").eq("proctor_id", pid).order("subject_code"))).map((r: any) => r.subject_code));
 
+const afterChange = async (who: (string | null | undefined)[] | "all" = []) => {
+  await Promise.allSettled([checkConflicts(true), who === "all" ? syncAllLinked() : syncProctors(who)]);
+};
+
 // true when this proctor may see/accept this open block
 function canTake(g: any[], p: any, mine: any[], av: any[], teaches: Set<string>) {
   const f = g[0];
@@ -48,6 +54,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const b: any = req.body || {};
 
   try {
+    if (action === "conflicts") {
+      if (me.role === "proctor") return res.status(403).json({ error: "Not allowed" });
+      const all = await checkConflicts();
+      const items = me.role === "admin" ? all : all.filter((c) => c.dept_ids.includes(me.department_id!));
+      return res.json({ items, count: items.filter((c) => c.severity === "error").length });
+    }
     // ---- Flag an emergency: the whole batch (all of that proctor's hours for the section that day)
     if (action === "emergency") {
       const { data: s } = await db
@@ -194,6 +206,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         accepted++;
       }
       if (!accepted) return res.status(409).json({ error: skipped[0] || "Nothing to accept" });
+      await afterChange([me.id]);
       return res.json({ ok: true, accepted, skipped: skipped.length });
     }
 
@@ -254,6 +267,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         })));
       }
       await log(me, approve ? "approve" : "revoke approval", "exam_periods", { period: p.name });
+      await afterChange("all");
       return res.json({ ok: true, status: approve ? "approved" : "generated" });
     }
 
@@ -518,6 +532,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         period: period.name,
         ...stats,
       });
+      await afterChange("all");
       return res.json({ ...stats, sections: secOk, unplacedSections: secBad, tbaSections: secTba });
     }
 
@@ -557,6 +572,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (error) throw error;
       }
       await log(me, "resolve unplaced", "schedules", { section_id: target.section_id, room: room.name, placed: placed.length });
+      await afterChange();
       return res.json({ ok: true, placed: placed.length });
     }
 
@@ -659,6 +675,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           from: s.proctor_id,
           to: pick.id,
         });
+        await afterChange([s.proctor_id, pick.id]);
         return res.json({ ok: true, proctor_id: pick.id });
       }
 
@@ -711,6 +728,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               : `An exam you proctor was moved to ${date}, ${newSlots[0]}-${endOf(newSlots[n - 1])}.`,
           }]);
         await log(me, "reschedule", "schedules", { section_id: s.section_id, from: s.exam_date, exam_date: date, start: newSlots[0], released });
+        await afterChange([s.proctor_id]);
         return res.json({ ok: true, released });
       }
 
@@ -733,9 +751,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const tooSmall = (message: string) => res.status(409).json({ code: "capacity", error: message });
 
       if (action === "room_options") {
+        const secRooms = new Set((await fetchAll(() => db.from("schedules").select("room_id")
+          .eq("period_id", s.period_id).eq("section_id", s.section_id).eq("status", "scheduled").not("room_id", "is", null).order("id"))).map((r: any) => r.room_id));
         const free = (rooms || []).filter((r: any) => r.id !== s.room_id && !busyFor(r.id, [s.section_id]))
-          .map((r: any) => ({ id: r.id, name: r.name, floor: r.floor, capacity: r.capacity, fits: r.capacity >= sec.student_count }))
+          .map((r: any) => ({ id: r.id, name: r.name, floor: r.floor, capacity: r.capacity, fits: r.capacity >= sec.student_count, used: secRooms.has(r.id) }))
           .sort((a: any, b: any) => Number(b.fits) - Number(a.fits)
+            || Number(b.used) - Number(a.used)
             || Math.abs(fl(a.floor) - pf) - Math.abs(fl(b.floor) - pf)
             || (a.fits ? a.capacity - b.capacity : b.capacity - a.capacity));
         const grouped = new Map<string, any[]>();
@@ -764,6 +785,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const { error } = await db.from("schedules").update({ room_id: room.id }).in("id", myIds);
         if (error) throw error;
         await log(me, "change room", "schedules", { section_id: s.section_id, date: s.exam_date, room: room.name, override: !!b.override });
+        await afterChange([s.proctor_id]);
         return res.json({ ok: true });
       }
 
@@ -784,6 +806,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const { error: e2 } = await db.from("schedules").update({ room_id: roomA }).in("id", theirs.map((x: any) => x.id));
         if (e2) throw e2;
         await log(me, "swap room", "schedules", { section_id: s.section_id, with: o.section_id, date: s.exam_date, override: !!b.override });
+        await afterChange([s.proctor_id, o.proctor_id]);
         return res.json({ ok: true });
       }
     }

@@ -14,13 +14,18 @@ export async function userFromToken(req: VercelRequest) {
   const token = (req.headers.authorization || '').replace('Bearer ', '');
   const { data } = await db.auth.getUser(token);
   if (!data.user) return null;
-  let sid = '';
-  try { sid = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).session_id || ''; } catch { /* ignore */ }
-  return { id: data.user.id, email: data.user.email || '', sid };
+  let sid = '', oauth = false;
+  try {
+    const p = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    sid = p.session_id || '';
+    oauth = Array.isArray(p.amr) && p.amr.some((a: any) => a.method === 'oauth');
+  } catch { /* ignore */ }
+  const meta: any = data.user.user_metadata || {};
+  return { id: data.user.id, email: data.user.email || '', sid, oauth, name: String(meta.full_name || meta.name || '') };
 }
 
 export const TRUST_DAYS = 7;
-export const SESSION_HOURS = 24;
+export const SESSION_HOURS = 24 * 7 + 2;
 export const sessionExpiry = (hours = SESSION_HOURS) => new Date(Date.now() + hours * 3600000).toISOString();
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -68,13 +73,13 @@ export async function authenticate(req: VercelRequest, res: VercelResponse): Pro
   const u = await userFromToken(req);
   if (!u) { res.status(401).json({ error: 'Not signed in' }); return null; }
   const { data: me } = await db.from('profiles').select('*').eq('id', u.id).single();
-  if (!me) { res.status(403).json({ error: 'Your account has no profile yet. Ask an admin.' }); return null; }
+  if (!me) { res.status(403).json({ code: 'noprofile', error: 'Your account has no profile yet. Ask an admin.' }); return null; }
   if (me.status && me.status !== 'active') {
     res.status(403).json({ code: 'pending', error: 'Your account is waiting for approval by an admin or department head.' }); return null;
   }
   const { data: ok } = await db.from('otp_sessions').select('session_id')
     .eq('session_id', u.sid || '-').gt('expires_at', new Date().toISOString()).maybeSingle();
-  if (!ok && !me.skip_otp && !(await trustedDevice(req, u.id, u.sid))) {
+  if (!ok && !me.skip_otp && !u.oauth && !(await trustedDevice(req, u.id, u.sid))) {
     res.status(401).json({ code: 'otp', error: 'Verification code required' }); return null;
   }
   if (key) {

@@ -188,7 +188,7 @@ export default function History({ trashOnly = false }) {
   });
   return (
     <>
-      <div className="tabs" data-tour="hist-tabs">
+      <div className="tabs tabs-fit" data-tour="hist-tabs">
         {!trashOnly && (
           <button
             className={tab === "activity" ? "on" : ""}
@@ -205,7 +205,7 @@ export default function History({ trashOnly = false }) {
           title="Previous exam periods"
           aria-label="Previous exam periods"
         >
-          <Icon name="archive" size={16} /><span className="btxt">Previous exam periods</span>
+          <Icon name="archive" size={16} /><span className="btxt">Past periods</span>
         </button>
         <button
           className={tab === "trash" ? "on" : ""}

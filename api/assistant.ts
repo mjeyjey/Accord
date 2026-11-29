@@ -15,6 +15,18 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const norm = (s: string) => s.toLowerCase().replace(/[’'`]/g, "").replace(/[^a-z0-9:/\- ]+/g, " ").replace(/\s+/g, " ").trim();
 const dateLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+const noInfo = (me: Me) => `I don't have that information. ${me.role === "proctor" ? "Please contact your department head" : me.role === "head" ? "Please contact the admin" : "Please check the related page or contact the system developer"} for help.`;
+const cite = (links: Link[], s: string) => { const l: any = links; l.sources = l.sources || []; if (!l.sources.includes(s)) l.sources.push(s); };
+const T = (...res: RegExp[]) => (q: string) => res.every((r) => r.test(q));
+const GUIDE_TOPICS: [(q: string) => boolean, string][] = [
+  [T(/\b(cutoff|cut off|hours before|deadline to accept|how late.*accept)\b/), "Assignment cutoff"],
+  [T(/\b(generate|regenerate|create|build|make)\b/, /\b(schedule|period|timetable)\b/), "Generate a schedule"],
+  [T(/\b(approve|approval|revoke)\b/), "Approve a schedule"], [T(/\b(availability)\b/), "Availability"],
+  [T(/\b(emergency|flag|replacement)\b/), "Emergencies"], [T(/\b(room|rooms)\b/), "Rooms"],
+  [T(/\b(subject|curriculum|evaluation sheet)\b/), "Subjects and curriculum"], [T(/\b(section|student count)\b/), "Sections"],
+  [T(/\b(export|download|pdf|png|csv)\b/), "Export and download"], [T(/\b(trash|restore|deleted|backup|history)\b/), "History and trash"],
+  [T(/\b(email|password|theme|profile|photo|settings)\b/), "Settings"], [T(/\b(scheduler|algorithm|rules|how does.*work)\b/), "How the scheduler works"],
+];
 const bullets = (xs: string[], max = 12) => xs.slice(0, max).map((x) => `- ${x}`).join("\n") + (xs.length > max ? `\n- …and ${xs.length - max} more` : "");
 const floorLabel = (f: string) => f === "Ground" ? "Ground Floor" : `${f} Floor`;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -130,6 +142,7 @@ const READ_SPECS: Record<string, { select: string; roles: Role[]; order: [string
   notifications: { select: "id,kind,title,body,read,created_at", roles: ALLR, order: ["created_at", false] },
   audit_log:     { select: "id,user_name,action,entity,details,created_at", roles: ["admin"], order: ["created_at", false] },
   trash:         { select: "id,entity,label,deleted_by_name,deleted_at", roles: ["admin"], order: ["deleted_at", false] },
+  assistant_feedback: { select: "id,helpful,question,created_at", roles: ["admin"], order: ["created_at", false] },
 };
 const flat = (r: any, p = "", o: any = {}) => {
   for (const [k, v] of Object.entries(r)) {
@@ -397,7 +410,7 @@ async function answer(me: Me, raw: string, links: Link[], prior?: string) {
   return guide(me, q, links, { periods, period, date });
 }
 
-function guide(me: Me, q: string, links: Link[], ctx?: any): string {
+function guideCore(me: Me, q: string, links: Link[], ctx?: any): string {
   const mgr = MANAGERS.includes(me.role);
   if (/\b(cutoff|cut off|hours before|deadline to accept|how late.*accept)\b/.test(q)) {
     if (me.role === "proctor") { link(me, links, "Assignment requests", "/requests"); return "Each exam period has its own cutoff, set by an admin or department head. Open assignments close at that many hours before the exam starts; a zero-hour cutoff means they close when the exam starts."; }
@@ -437,7 +450,14 @@ function guide(me: Me, q: string, links: Link[], ctx?: any): string {
     if (n > score) { best = topic; score = n; }
   }
   if (best && score >= 2) return `Maybe you mean “${best[0]}”? Try asking “How do I ${best[0]}?” for step-by-step instructions.`;
-  return `I could not match that to a supported Accord question. Try:\n${bullets(me.role === "proctor" ? ["What is my next exam?", "Which open assignments can I accept?", "How do I add availability?", "How do I flag an emergency?"] : ["How many proctors are available today?", "Which sections are pending a proctor or room?", "Any proctor emergencies?", "How do I generate a schedule?"])}\nType “help” for examples.`;
+  return `${noInfo(me)}\n\nYou can try asking:\n${bullets(me.role === "proctor" ? ["What is my next exam?", "Which open assignments can I accept?", "How do I add availability?", "How do I flag an emergency?"] : ["How many proctors are available today?", "Which sections are pending a proctor or room?", "Any proctor emergencies?", "How do I generate a schedule?"])}\nType “help” for examples.`;
+}
+
+function guide(me: Me, q: string, links: Link[], ctx?: any): string {
+  const text = guideCore(me, q, links, ctx);
+  const topic = GUIDE_TOPICS.find(([test]) => test(q))?.[1];
+  if (topic && !text.startsWith("I don't have that information")) cite(links, `Accord guide: ${topic}`);
+  return text;
 }
 
 const TOOLS = [{ functionDeclarations: [
@@ -467,8 +487,10 @@ function systemPrompt(me: Me) {
   return `You are the assistant inside Accord, the exam scheduling system of La Concepcion College.
 You are talking to ${me.full_name}, a ${me.role === "head" ? "department head" : me.role}. Today is ${manilaToday()} (Philippine time).
 Rules:
+- You can only read data. You cannot change, create or delete anything. If asked to, say so.
+- If a tool says “I don't have that information”, or no tool gives an answer, reply with that sentence from the tool. Never guess.
 - For any question about Accord data or how to use Accord, call a tool first. Never answer from memory and never invent names, dates, rooms or numbers.
-- Use lookup_accord_data for common questions and how-to. Use read_records for any other list, count, status or detail (tables: departments, programs, profiles, subjects, sections, rooms, availability, exam_periods, schedules, bulletins, notifications, audit_log, trash). The tools already limit results to what this user may see. If a tool says access is denied, tell the user you do not have access to that data. Never try to get around it.
+- Use lookup_accord_data for common questions and how-to. Use read_records for any other list, count, status or detail (tables: departments, programs, profiles, subjects, sections, rooms, availability, exam_periods, schedules, bulletins, notifications, audit_log, trash, assistant_feedback). The tools already limit results to what this user may see. If a tool says access is denied, tell the user you do not have access to that data. Never try to get around it.
 - Give lookup_accord_data one short, self-contained question in plain English, with explicit dates (YYYY-MM-DD) and codes like "BSIS 3A". Examples:
 ${examples.map((e) => `  ${e}`).join("\n")}
 - If the lookup says it could not match the question, retry once with simpler wording from the examples, then tell the user honestly.
@@ -495,6 +517,7 @@ async function askGemini(me: Me, chat: { role: string; content: string }[], link
         result = c.functionCall.name === "read_records"
           ? await readData(me, args)
           : await answer(me, String(args.question || "").slice(0, 300), links);
+        if (c.functionCall.name === "read_records") cite(links, `Live data: ${args.table}`);
       } catch { result = "That lookup failed."; }
       replies.push({ functionResponse: { name: c.functionCall.name, response: { result } } });
     }
@@ -517,21 +540,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const me = await authenticate(req, res);
   if (!me) return;
   if (me.role === "head" && !me.department_id) return res.json({ reply: "Your account has no department yet. Ask an admin to assign one.", links: [] });
+  const fb = (req.body || {}).feedback;
+  if (fb) {
+    const { error } = await db.from("assistant_feedback").insert({ user_id: me.id, question: String(fb.question || "").slice(0, 500), answer: String(fb.answer || "").slice(0, 1500), helpful: !!fb.helpful, sources: Array.isArray(fb.sources) ? fb.sources.slice(0, 5) : [] });
+    if (error) return res.status(400).json({ error: "Could not save your feedback" });
+    return res.json({ ok: true });
+  }
   const chat = cleanChat((req.body || {}).messages);
   const users = chat.filter((m) => m.role === "user").map((m) => m.content);
   if (!users.length) return res.status(400).json({ error: "Ask a question first." });
   const links: Link[] = [];
+  const out = (reply: string) => {
+    const none = reply.startsWith("I don't have that information");
+    const s: string[] = (links as any).sources || [];
+    return { reply, links, noInfo: none, sources: s.length ? s : none ? [] : ["Live Accord data (only what your role may see)"] };
+  };
   try {
     if (geminiEnabled()) {
       try {
         const reply = await askGemini(me, chat, links);
-        if (reply) return res.json({ reply, links });
+        if (reply) return res.json(out(reply));
       } catch (e: any) { console.error("gemini:", e?.message); }
-      links.length = 0; // Gemini failed: fall back to the built-in keyword answers
+      links.length = 0; (links as any).sources = [];
     }
     const last = users[users.length - 1];
     const prior = users.length > 1 && norm(last).split(" ").length <= 5 ? users[users.length - 2] : undefined;
-    return res.json({ reply: await answer(me, last, links, prior), links });
+    return res.json(out(await answer(me, last, links, prior)));
   } catch (e: any) {
     console.error("assistant:", e?.message);
     return res.status(500).json({ error: "Sorry, I could not look that up right now. Please try again." });

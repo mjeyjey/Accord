@@ -15,6 +15,7 @@ import Icon from "./components/icons";
 import { Avatar, useLock, useUi } from "./components/ui";
 import { SettingsModal, ProfileModal } from "./components/AccountModals";
 import Login from "./pages/Login";
+import GoogleComplete from "./components/GoogleComplete";
 const Overview = lazy(() => import("./pages/Overview"));
 const Periods = lazy(() => import("./pages/Periods"));
 const Config = lazy(() => import("./pages/Config"));
@@ -45,6 +46,8 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [ready, setReady] = useState(false);
   const [needOtp, setNeedOtp] = useState(false);
+  const [needProfile, setNeedProfile] = useState(false);
+  const [conflicts, setConflicts] = useState(0);
   const [notice, setNotice] = useState("");
   const [openReq, setOpenReq] = useState(0);
   const [showPw, setShowPw] = useState(false);
@@ -91,6 +94,7 @@ export default function App() {
         api.get("chat?action=unread")
           .then((r) => { if (!stop) setChatUnread(r.count); })
           .catch(() => {});
+        if (me.role !== "proctor") api.action("conflicts", {}).then((r) => { if (!stop) setConflicts(r.count); }).catch(() => {});
         const list = await api.list("notifications");
         if (stop) return;
         setNotes(list);
@@ -120,37 +124,56 @@ export default function App() {
       clearInterval(t);
     };
   }, [me?.id]);
+  const SESSION_MS = 7 * 86400000;
+  const expired = async () => {
+    const { data } = await supabase.auth.getSession();
+    const t = Date.parse(data.session?.user?.last_sign_in_at || "");
+    return !!data.session && !!t && Date.now() - t >= SESSION_MS;
+  };
+  const expireSession = async () => {
+    setNotice("Your session expired. Please log in again.");
+    await api.otp({ action: "logout" }).catch(() => {});
+    await supabase.auth.signOut({ scope: "local" });
+  };
+  const sendGoogleToken = () => {
+    let g = null;
+    try { g = JSON.parse(sessionStorage.getItem("accord-gtoken") || "null"); } catch { /* ignore */ }
+    if (!g?.token) return;
+    api.post("calendar", { action: "connect", refresh_token: g.token, google_email: g.email })
+      .then(() => { sessionStorage.removeItem("accord-gtoken"); ui.toast.success("Google Calendar connected"); })
+      .catch((e) => { if (e.code !== "otp") { sessionStorage.removeItem("accord-gtoken"); ui.toast.error(e.message); } });
+  };
   const loadMe = async (signedIn) => {
-    if (!signedIn) {
-      setMe(null);
-      setNeedOtp(false);
-      setReady(true);
-      return;
-    }
+    if (!signedIn) { setMe(null); setNeedOtp(false); setNeedProfile(false); setReady(true); return; }
+    if (await expired()) { await expireSession(); setReady(true); return; }
     try {
-      setMe(await api.get("db?table=me"));
-      setNeedOtp(false);
-      setNotice("");
+      setMe(await api.get("db?table=me")); setNeedOtp(false); setNeedProfile(false); setNotice(""); sendGoogleToken();
     } catch (e) {
-      if (e.code === "otp") {
-        setMe(null);
-        setNeedOtp(true);
-      } else {
-        setMe(null);
-        setNeedOtp(false);
-        setNotice(e.message);
-        await supabase.auth.signOut({ scope: "local" });
-      }
+      if (e.code === "otp") { setMe(null); setNeedOtp(true); }
+      else if (e.code === "noprofile") { setMe(null); setNeedProfile(true); }
+      else { setMe(null); setNeedOtp(false); setNotice(e.message); await supabase.auth.signOut({ scope: "local" }); }
     }
     setReady(true);
   };
   useEffect(() => {
     // setTimeout avoids a supabase-js deadlock when calling auth inside this callback.
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+      if (s?.provider_refresh_token) {
+        const g = s.user?.identities?.find((i) => i.provider === "google");
+        try { sessionStorage.setItem("accord-gtoken", JSON.stringify({ token: s.provider_refresh_token, email: g?.identity_data?.email || s.user?.email })); } catch { /* ignore */ }
+      }
       setTimeout(() => loadMe(!!s), 0);
     });
     return () => sub.subscription.unsubscribe();
   }, []);
+  useEffect(() => {
+    if (!me) return;
+    const check = async () => { if (await expired()) expireSession(); };
+    const t = setInterval(check, 300000);
+    const v = () => { if (!document.hidden) check(); };
+    document.addEventListener("visibilitychange", v);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
+  }, [me?.id]);
   // Always start on the dashboard: on page refresh and right after logging in.
   useEffect(() => {
     if (pathname !== "/") nav("/", { replace: true });
@@ -189,6 +212,7 @@ export default function App() {
         onCancel={() => supabase.auth.signOut({ scope: "local" })}
       />
     );
+  if (!me && needProfile) return <GoogleComplete onCancel={() => supabase.auth.signOut({ scope: "local" })} />;
   if (!me) return <Login notice={notice} />;
   const logout = guard(async () => {
     const yes = await ui.confirm({
@@ -217,6 +241,8 @@ export default function App() {
               ? "/history?tab=periods"
               : n.kind === "approval"
                 ? "/config?tab=Account%20requests"
+                : n.kind === "conflict"
+                  ? "/periods?filter=issues"
                 : null;
   const openNote = (n) => {
     if (!n.read) {
@@ -305,6 +331,7 @@ export default function App() {
                 {to === "/requests" && openReq > 0 && (
                   <b className="navbadge">{openReq}</b>
                 )}
+                {to === "/periods" && conflicts > 0 && <b className="navbadge red" title="Schedule conflicts">{conflicts}</b>}
               </NavLink>
             ))}
           </nav>
@@ -423,7 +450,7 @@ export default function App() {
           <Suspense fallback={null}><Routes>
             {manager ? (
               <>
-                <Route path="/" element={<Overview />} />
+                <Route path="/" element={<Overview conflicts={conflicts} />} />
                 <Route path="/periods" element={<Periods />} />
                 <Route path="/config" element={<Config />} />
                 <Route path="/reports" element={<Reports />} />

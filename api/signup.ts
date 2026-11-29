@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { db, fetchAll } from "./_lib.js";
+import { db, fetchAll, userFromToken } from "./_lib.js";
 import { checkOtp } from "./_otp.js";
 import { passwordProblem } from "./_password.js";
 import { notify } from "./_notify.js";
@@ -17,41 +17,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") return res.status(405).end();
 
   const b: any = req.body || {};
-  const full_name = String(b.full_name || "").trim();
-  const email = String(b.email || "").trim().toLowerCase();
+  const google = !!b.google;
+  const gu = google ? await userFromToken(req) : null;
+  if (google && !gu) return res.status(401).json({ error: "Please sign in with Google again" });
+  const full_name = String(b.full_name || gu?.name || "").trim();
+  const email = google ? gu!.email.toLowerCase() : String(b.email || "").trim().toLowerCase();
   const password = String(b.password || "");
   const department_id = b.department_id ? String(b.department_id) : null;
   const role = b.role === "head" ? "head" : "proctor";
   const subject_codes = Array.isArray(b.subject_codes) ? [...new Set(b.subject_codes.map(String))].slice(0, 200) : [];
-
-  if (!full_name || !/^\S+@\S+\.\S+$/.test(email))
-    return res.status(400).json({ error: "Enter your name and a valid email" });
-  const pwBad = passwordProblem(password);
-  if (pwBad) return res.status(400).json({ error: pwBad });
+  if (!full_name || !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: "Enter your name and a valid email" });
+  if (!google) { const pwBad = passwordProblem(password); if (pwBad) return res.status(400).json({ error: pwBad }); }
   if (department_id) {
     const { data: d } = await db.from("departments").select("id").eq("id", department_id).single();
     if (!d) return res.status(400).json({ error: "Unknown program" });
   }
-  if (role === "head" && !department_id)
-    return res.status(400).json({ error: "Choose the department you lead" });
-  try { await checkOtp(email, "signup", String(b.code || "")); }
-  catch (e: any) { return res.status(400).json({ error: e.message }); }
-
-  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error || !data.user)
-    return res.status(400).json({ error: error?.message || "Could not create the account" });
-  const { error: e2 } = await db.from("profiles").insert({
-    id: data.user.id, full_name, email, role, department_id, status: "pending",
-  });
+  if (role === "head" && !department_id) return res.status(400).json({ error: "Choose the department you lead" });
+  let uid: string;
+  if (google) {
+    const { data: has } = await db.from("profiles").select("id").eq("id", gu!.id).maybeSingle();
+    if (has) return res.status(400).json({ error: "This Google account already has an account" });
+    uid = gu!.id;
+  } else {
+    try { await checkOtp(email, "signup", String(b.code || "")); }
+    catch (e: any) { return res.status(400).json({ error: e.message }); }
+    const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+    if (error || !data.user) return res.status(400).json({ error: error?.message || "Could not create the account" });
+    uid = data.user.id;
+  }
+  const { error: e2 } = await db.from("profiles").insert({ id: uid, full_name, email, role, department_id, status: "pending" });
   if (e2) {
-    await db.auth.admin.deleteUser(data.user.id);
+    if (!google) await db.auth.admin.deleteUser(uid);
     return res.status(400).json({ error: e2.message });
   }
   if (role === "proctor" && subject_codes.length)
-    await db.from("proctor_subjects").insert(subject_codes.map((c) => ({ proctor_id: data.user.id, subject_code: c })));
+    await db.from("proctor_subjects").insert(subject_codes.map((c) => ({ proctor_id: uid, subject_code: c })));
+  if (google && b.refresh_token) await db.from("calendar_links").upsert({ user_id: uid, refresh_token: String(b.refresh_token), google_email: b.google_email ? String(b.google_email) : email });
   await db.from("audit_log").insert({
-    user_id: data.user.id, user_name: full_name, action: "create", entity: "profiles",
-    details: { full_name, role, self_signup: true, status: "pending" },
+    user_id: uid, user_name: full_name, action: "create", entity: "profiles",
+    details: { full_name, role, self_signup: true, google, status: "pending" },
   });
 
   // Tell every admin and the heads of the selected department.

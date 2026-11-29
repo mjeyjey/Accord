@@ -61,7 +61,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const remember = !!(b.remember ?? b.trust);
       const { error } = await db.from("otp_sessions").upsert({
         session_id: u.sid, user_id: u.id,
-        expires_at: sessionExpiry(remember ? TRUST_DAYS * 24 : SESSION_HOURS),
+        expires_at: sessionExpiry(SESSION_HOURS),
       });
       if (error) throw error;
       if (remember) {

@@ -96,7 +96,7 @@ export default function OtpGate({ onVerified, onCancel }) {
               checked={remember}
               onChange={(e) => setRemember(e.target.checked)}
             />
-            Remember this device for 7 days
+            Don't ask for a code again on this device for 7 days
           </label>
           <button type="submit" disabled={busy || locked} aria-busy={locked}>
             {busy ? "Verifying…" : "Verify"}

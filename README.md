@@ -25,6 +25,9 @@ The system supports three user roles — **Admin**, **Department Head**, and **P
 - Room swap, room reassignment, and exam rescheduling
 - Resolve unplaced exams after generation
 - Proctor self-service assignment requests with configurable cutoff hours
+- Automatic conflict detection for room, proctor, section, availability, daily-limit, subject-teaching, and period-date conflicts, with manager notifications
+- Manager-confirmed room-capacity overrides, visibly marked as overrides
+- Google Calendar sync for proctors after admin approval, including schedule updates
 
 ### Data Import & Export
 - PDF curriculum import (parses subjects, sections, units from PDF files)
@@ -34,19 +37,30 @@ The system supports three user roles — **Admin**, **Department Head**, and **P
 
 ### Communication
 - In-app private chat messaging between users
+- Email alerts for new chat messages, rate-limited per conversation
 - Bulletin / announcement board with department-targeted posts
 - In-app notification system with email notifications for important events
 
 ### User Management
 - Self-registration for proctors (pending admin/head approval)
 - OTP email verification on signup, login, password change, email change, and password reset
-- Trusted device recognition (7-day remember-me via HttpOnly cookies)
+- Optional Google sign-in and Google account registration
+- Seven-day persistent sessions with optional remembered-device OTP bypass
 - Role-based access control with department scoping for heads
 
 ### Intelligence
 - AI assistant with keyword matching and Google Gemini API fallback
 - Role-scoped data queries with natural language date/time parsing
 - Function-calling tools for contextual exam schedule lookups
+- Scoped answers with source labels, explicit no-information fallbacks, and helpful/not-helpful feedback
+
+### Improvements over the previous scheduling technique
+- Automatic conflict detection and manager alerts
+- Manager-approved overrides when a room is below the section's student count
+- Google Calendar sync and Google sign-in
+- Email alerts when a user receives a chat message
+- Sessions that remain signed in for seven days
+- A role-scoped assistant that reports its sources and collects response feedback
 
 ### Other
 - First-login guided tour (role-specific steps)
@@ -289,11 +303,17 @@ All endpoints are under `/api/` and require OTP-authenticated sessions (cookie-b
 Accord is configured for deployment on **Vercel**.
 
 1. Connect your GitHub repository to a Vercel project
-2. Set all environment variables from `.env.example` in the Vercel dashboard under **Settings → Environment Variables**
+2. Set all environment variables from `.env.example` in the Vercel dashboard under **Settings → Environment Variables**. Google Calendar needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from a Google OAuth web client.
 3. Deploy — Vercel will automatically:
    - Build with `vite build`
    - Deploy API functions from the `api/` directory
    - Apply SPA rewrites for client-side routing
+
+#### Google OAuth and session setup
+- Enable Google as a provider in Supabase Authentication and enter the OAuth client ID and secret. Add Supabase's displayed callback URL to the Google OAuth client.
+- Add the production app origin (and any development origin) to Supabase's allowed redirect URLs; the app redirects back to the current origin after Google sign-in.
+- Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Vercel for Calendar API access.
+- In Supabase Authentication → Sessions, leave **Time-box user sessions** and **Inactivity timeout** empty. Accord enforces its seven-day session limit.
 
 ### Vercel Configuration Highlights
 
@@ -305,8 +325,8 @@ Accord is configured for deployment on **Vercel**.
 
 - **Row-Level Security (RLS)** enabled on all Supabase tables
 - **Service-role key** used server-side only, with manual role-based access checks in every API endpoint
-- **OTP two-factor authentication** required on every login (6-digit codes via email)
-- **Trusted device cookies** — HttpOnly, Secure, SameSite=Lax, 7-day expiry
+- **Seven-day sessions** with optional trusted-device OTP bypass; Google sign-in uses Google's identity verification
+- **Trusted device cookies** — HttpOnly, Secure, SameSite=Strict, 7-day expiry
 - **Password validation** with strength requirements
 - **Rate limiting** on chat messages (30 per minute) and OTP requests
 - **Security headers** via Vercel: HSTS, nosniff, DENY framing, strict referrer policy

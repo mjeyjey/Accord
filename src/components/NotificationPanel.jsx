@@ -8,6 +8,7 @@ const CLICKABLE = [
   "availability",
   "period_ended",
   "approval",
+  "conflict",
 ];
 const ago = (iso) => {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);

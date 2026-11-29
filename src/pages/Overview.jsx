@@ -11,6 +11,7 @@ import ReplaceModal from "../components/ReplaceModal";
 import { useHashScroll } from "../lib/useHashScroll";
 import ProfileView from "../components/ProfileView";
 import CountUp from "../components/CountUp";
+import { useMinWait } from "../lib/useMinWait";
 const iso = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const mins = (t) => {
@@ -22,7 +23,7 @@ const short = (d) =>
     month: "short",
     day: "numeric",
   });
-export default function Overview() {
+export default function Overview({ conflicts = 0 }) {
   const nav = useNavigate();
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -57,8 +58,9 @@ export default function Overview() {
     load();
   }, []);
   useHashScroll(!!d);
+  const show = useMinWait(!!d);
   if (err) return <div className="alert error">{err}</div>;
-  if (!d)
+  if (!show)
     return (
       <>
         <div className="grid">
@@ -230,6 +232,7 @@ export default function Overview() {
             <span className="ico">
               <Icon name={icon} />
             </span>
+            {i === 0 && conflicts > 0 && <i className="tilebadge" title={`${conflicts} schedule conflict(s)`}>{conflicts}</i>}
             <div>
               <b>
                 <CountUp value={v} />

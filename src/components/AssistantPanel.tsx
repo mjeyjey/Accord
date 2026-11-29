@@ -2,7 +2,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import Icon from './icons';
 
-interface Msg { role: 'user' | 'assistant'; content: string; links?: { label: string; to: string }[]; error?: boolean }
+interface Msg { role: 'user' | 'assistant'; content: string; links?: { label: string; to: string }[]; error?: boolean; sources?: string[]; ask?: string; vote?: 'up' | 'down'; noInfo?: boolean }
 interface Chat { id: string; title: string; updated: number; msgs: Msg[] }
 
 const SUGGEST: Record<string, string[]> = {
@@ -77,7 +77,7 @@ export default function AssistantPanel({ open, role, userId, onClose, onGo }: {
     save(id, next); setText(''); setBusy(true);
     try {
       const r = await api.assistant(next.map(({ role: msgRole, content }) => ({ role: msgRole, content })));
-      save(id, [...next, { role: 'assistant', content: r.reply, links: r.links }]);
+      save(id, [...next, { role: 'assistant', content: r.reply, links: r.links, sources: r.sources, noInfo: r.noInfo, ask: q }]);
     } catch (e: any) {
       save(id, [...next, { role: 'assistant', content: e.message || 'Something went wrong.', error: true }]);
     }
@@ -86,6 +86,12 @@ export default function AssistantPanel({ open, role, userId, onClose, onGo }: {
   const submit = (e: FormEvent) => { e.preventDefault(); send(); };
   const newChat = () => { setActiveId(null); setView('chat'); setText(''); };
   const remove = (id: string) => { setChats((l) => l.filter((c) => c.id !== id)); if (id === activeId) setActiveId(null); };
+  const rate = (i: number, helpful: boolean) => {
+    const m = msgs[i];
+    if (!activeId || !m) return;
+    save(activeId, msgs.map((x, j) => (j === i ? { ...x, vote: helpful ? 'up' : 'down' } : x)));
+    api.post('assistant', { feedback: { question: m.ask, answer: m.content, helpful, sources: m.sources } }).catch(() => {});
+  };
 
   return (
     <div className={`notifpanel ${open ? 'open' : ''}`} aria-hidden={!open}>
@@ -114,6 +120,12 @@ export default function AssistantPanel({ open, role, userId, onClose, onGo }: {
         </div>
       ) : (
         <>
+          <details className="scope" open={!msgs.length}>
+            <summary>What I can and can’t do</summary>
+            <p><b>I can</b> look up {role === 'proctor' ? 'your own schedule, availability and open assignments' : role === 'head' ? 'schedules, rooms, proctors and requests of your department' : 'schedules, rooms, proctors, emergencies and requests across all departments'}, and explain how to use Accord.</p>
+            <p><b>I can’t</b> change, add or delete anything, see data your role isn’t allowed to see, or answer questions outside Accord.</p>
+            <p>Every answer shows its source: live Accord data or the built-in guide. If I don’t have the information, I’ll say so and tell you who to contact.</p>
+          </details>
           <div className="np-list chat">
             {!msgs.length && (
               <div className="sugg">
@@ -131,6 +143,12 @@ export default function AssistantPanel({ open, role, userId, onClose, onGo }: {
                     {m.links.map((l) => <button key={l.to} className="ghost sm" onClick={() => onGo(l.to)}>{l.label} ›</button>)}
                   </div>
                 )}
+                {m.role === 'assistant' && !m.error && <div className="msgmeta">
+                  {!!m.sources?.length && <small>Source: {m.sources.join(' · ')}</small>}
+                  {m.vote ? <small>Thanks for your feedback.</small> : <span className="fb"><small>Was this helpful?</small>
+                    <button className="ghost sm" onClick={() => rate(i, true)}>Helpful</button>
+                    <button className="ghost sm" onClick={() => rate(i, false)}>Not helpful</button></span>}
+                </div>}
               </div>
             ))}
             {busy && <div className="msg bot muted">Thinking…</div>}

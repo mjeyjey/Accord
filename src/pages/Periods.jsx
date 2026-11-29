@@ -18,6 +18,7 @@ import { exportTable } from "../lib/exportTable";
 import EditBlockModal from "../components/EditBlockModal";
 import ResolveUnplacedModal from "../components/ResolveUnplacedModal";
 import CountUp from "../components/CountUp";
+import { useMobile } from "../lib/useMobile";
 const fmt = (d) =>
   new Date(d + "T00:00:00").toLocaleDateString("en-PH", {
     weekday: "short",
@@ -47,12 +48,14 @@ export default function Periods() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const me = useMe();
+  const mobile = useMobile();
   const ui = useUi();
   const [locked, guard] = useLock();
   const [periods, setPeriods] = useState([]);
   const [progs, setProgs] = useState([]);
   const [deps, setDeps] = useState([]);
   const [sched, setSched] = useState(null);
+  const [conf, setConf] = useState([]);
   const [sel, setSel] = useState("");
   const [fp, setFp] = useState("");
   const [q, setQ] = useState("");
@@ -73,14 +76,17 @@ export default function Periods() {
   const [resolve, setResolve] = useState(null);
   const [rep, setRep] = useState("");
   const [info, setInfo] = useState(false);
-  const loadSched = () =>
-    api
+  const loadConf = () => api.action("conflicts", {}).then((r) => setConf(r.items || [])).catch(() => {});
+  const loadSched = () => {
+    loadConf();
+    return api
       .list("schedules")
       .then(setSched)
       .catch((e) => {
         ui.toast.error(e.message);
         setSched([]);
       });
+  };
   const loadAll = async () => {
     const [p, pr, de] = await Promise.all([
       api.list("exam_periods"),
@@ -391,12 +397,19 @@ export default function Periods() {
         y.bad++;
       }
     }
-    return Object.values(m).sort((a, b) =>
+    const list = Object.values(m);
+    list.forEach((y) => {
+      const ids = new Set(y.rows.map((r) => r.id));
+      y.conflicts = conf.filter((c) => c.schedule_ids.some((id) => ids.has(id)));
+      y.errs = y.conflicts.filter((c) => c.severity === "error").length;
+    });
+    return list.sort((a, b) =>
       `${a.prog}|${a.year}`.localeCompare(`${b.prog}|${b.year}`, undefined, {
         numeric: true,
       }),
     );
-  }, [sched, sel, fp]);
+  }, [sched, sel, fp, conf]);
+  const errIds = useMemo(() => new Set(conf.filter((c) => c.severity === "error").flatMap((c) => c.schedule_ids)), [conf]);
   const ql = q.toLowerCase();
   const shown = years.filter(
     (y) =>
@@ -405,7 +418,7 @@ export default function Periods() {
         Object.values(y.secs).some((s) =>
           s.label.toLowerCase().includes(ql),
         )) &&
-      (!onlyIssues || y.bad || y.emerg) &&
+      (!onlyIssues || y.bad || y.emerg || y.errs) &&
       (!onlyPending || y.pend) &&
       (!onlyUnplaced || y.bad),
   );
@@ -432,7 +445,7 @@ export default function Periods() {
   );
   const allSecs = years.flatMap((y) => Object.values(y.secs));
   const secPending = (s) => Object.values(s.ok).some((r) => !r[0].proctor_id || !r[0].room_id);
-  const secProblem = (s) => s.bad.length > 0 || Object.values(s.ok).some((r) => r[0].emergency);
+  const secProblem = (s) => s.bad.length > 0 || Object.values(s.ok).some((r) => r[0].emergency || r.some((x) => errIds.has(x.id)));
   const pendingCount = allSecs.filter(secPending).length;
   const problemCount = allSecs.filter(secProblem).length;
   const totalScheduled = allSecs.filter((s) => Object.keys(s.ok).length).length;
@@ -467,14 +480,14 @@ export default function Periods() {
     const key = `${f.exam_date}|${f.proctor_id}|${f.room_id}`;
     const tooSmall = f.room && f.section?.student_count > f.room.capacity;
     return (
-      <div key={key} className={`batch ${f.emergency ? "danger" : ""}`}>
+      <div key={key} className={`batch ${f.emergency ? "danger" : ""} ${rows.some((r) => errIds.has(r.id)) ? "conflict" : ""}`}>
         <div className="bhead">
           <div className="bmain">
             <strong>{fmt(f.exam_date)}</strong>
             {f.room ? (
               <span className="muted">
                 Room {f.room.name} · {floorLabel(f.room.floor)}{" "}
-                {tooSmall && <Badge tone="amber">Over capacity</Badge>}
+                {tooSmall && <Badge tone="amber"><Icon name="alert" size={12} /> Override: room too small</Badge>}
               </span>
             ) : (
               <span className="room-tba">Room: to be announced</span>
@@ -491,6 +504,7 @@ export default function Periods() {
                 Emergency{f.emergency_note ? `: ${f.emergency_note}` : ""}
               </Badge>
             )}
+            {rows.some((r) => errIds.has(r.id)) && <Badge tone="red"><Icon name="alert" size={12} /> Conflict</Badge>}
           </div>
           <div className="bacts">
             <button
@@ -539,8 +553,9 @@ export default function Periods() {
       </div>
 
       <section className="card" data-tour="per-bar">
-        <div className="bar" style={{ marginBottom: 0 }}>
+        <div className="bar per-top" style={{ marginBottom: 0 }}>
           <select
+            className="per-select"
             value={sel}
             onChange={(e) => setSel(e.target.value)}
             style={{ minWidth: 260 }}
@@ -552,6 +567,7 @@ export default function Periods() {
               </option>
             ))}
           </select>
+          <div className="per-meta">
           {period && (
             <button className="ghost" onClick={() => setInfo(true)} title="Period details" aria-label="Period details">
               <Icon name="list" size={16} /><span className="btxt">Details</span>
@@ -563,7 +579,9 @@ export default function Periods() {
               : ["amber", "clock", "Pending approval"];
             return <Badge tone={st[0]}><Icon name={st[1]} size={13} /> {st[2]}</Badge>;
           })()}
-          <span style={{ flex: 1 }} />
+          </div>
+          <span className="per-spacer" style={{ flex: 1 }} />
+          <div className="per-actions">
           {sel && period?.status === "generated" && !approved && (
             <button
               disabled={locked}
@@ -596,6 +614,7 @@ export default function Periods() {
                   : "Regenerate"}
             </button>
           )}
+          </div>
         </div>
       </section>
 
@@ -619,7 +638,7 @@ export default function Periods() {
       </div>
 
       <section className="card" data-tour="per-filter">
-        <div className="bar" style={{ marginBottom: 0 }}>
+        <div className="bar per-fbar" style={{ marginBottom: 0 }}>
           <select
             value={fp}
             onChange={(e) => {
@@ -655,6 +674,7 @@ export default function Periods() {
           </button>
           <span title={HINT}><ExportMenu
             label="Export all programs"
+            iconOnly={mobile}
             onExport={(f) => doExportMany(years, f, "All programs")}
             disabled={locked || !years.some((y) => y.count)}
           /></span>
@@ -671,7 +691,7 @@ export default function Periods() {
       {deptKeys.map((id) => {
         const list = byDept[id];
         const info = deptInfo(id);
-        const issues = list.filter((y) => y.bad || y.emerg).length;
+        const issues = list.filter((y) => y.bad || y.emerg || y.errs).length;
         const pending = list.filter((y) => y.pend).length;
         return (
           <div className="progwrap" key={`${id}-${tick}`}>
@@ -699,7 +719,7 @@ export default function Periods() {
                         <hr className="progline" />
                       )}
                       <div
-                        className={`yearcard ${y.bad || y.emerg ? "issue" : ""} ${y.emerg ? "hot" : ""}`}
+                        className={`yearcard ${y.bad || y.emerg || y.errs ? "issue" : ""} ${y.emerg || y.errs ? "hot" : ""}`}
                       >
                         <div className="yc-head">
                           <div>
@@ -725,6 +745,7 @@ export default function Periods() {
                           )}
                         </div>
                         {y.emerg && <Badge tone="red">Proctor emergency</Badge>}
+                        {y.errs > 0 && <Badge tone="red"><Icon name="alert" size={12} /> {y.errs} conflict{y.errs === 1 ? "" : "s"}</Badge>}
                         {y.bad > 0 && (
                           <Badge tone="amber">{y.bad} not placed</Badge>
                         )}
@@ -790,6 +811,11 @@ export default function Periods() {
             )}
             {oy.emerg && <Badge tone="red">Proctor emergency</Badge>}
           </div>
+          {oy.conflicts.length > 0 && <div className={`alert ${oy.errs ? "error" : "warn"}`}>
+            <b><Icon name="alert" size={14} /> {oy.errs ? `${oy.errs} conflict${oy.errs === 1 ? "" : "s"} need attention` : "Warnings"}</b>
+            <ul style={{ margin: "6px 0", paddingLeft: 18 }}>{oy.conflicts.map((c) => <li key={c.signature}>{c.message}{c.severity === "warning" ? " (warning)" : ""}</li>)}</ul>
+            <small>Use Edit on the highlighted block to change its room, proctor or time.</small>
+          </div>}
           {Object.values(oy.secs)
             .filter((s) => !onlyUnplaced || s.bad.length)
             .sort((a, b) =>

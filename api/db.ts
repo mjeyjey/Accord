@@ -6,6 +6,7 @@ import { sendMail, emailLayout } from "./_otp.js";
 import { endOf, hhmm, MAX_PER_DAY } from "./_scheduler.js";
 import { passwordProblem } from "./_password.js";
 import { notify } from "./_notify.js";
+import { syncAllLinked } from "./_gcal.js";
 
 const ALL: Role[] = ["admin", "head", "proctor"];
 const MGR: Role[] = ["admin", "head"];
@@ -470,6 +471,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (error) throw error;
       }
       await log(me, "delete", table, { id });
+      if (table === "exam_periods") await syncAllLinked().catch(() => {});
       return res.json({ ok: true });
     }
     return res.status(405).end();

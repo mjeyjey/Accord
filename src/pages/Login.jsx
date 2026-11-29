@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase, GOOGLE_OPTS } from "../lib/supabase";
 import { LogoMark } from "../components/Logo";
 import { Field, Modal, useLock } from "../components/ui";
 import SignupModal from "../components/SignupModal";
@@ -30,6 +30,11 @@ export default function Login({ notice }) {
   const [agree, setAgree] = useState(false);
   const [terms, setTerms] = useState(false);
   const [locked, guard] = useLock();
+  const google = async () => {
+    if (!agree) return setErrs({ ...errs, agree: "Please agree to the Terms and Conditions to continue" });
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { ...GOOGLE_OPTS, redirectTo: window.location.origin } });
+    if (error) setFormErr(error.message);
+  };
   const submit = guard(async (e) => {
     e.preventDefault();
     setFormErr("");
@@ -114,6 +119,7 @@ export default function Login({ notice }) {
           <button type="submit" disabled={loading || locked} aria-busy={locked}>
             {loading ? "Signing in…" : "Login"}
           </button>
+          <button type="button" className="ghost gbtn" onClick={google}>Continue with Google</button>
           <p className="foot">
             Need an account?{" "}
             <button

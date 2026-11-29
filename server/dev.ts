@@ -7,6 +7,7 @@ import signupRoute from '../api/signup';
 import otpRoute from '../api/otp';
 import assistantRoute from '../api/assistant';
 import chatRoute from '../api/chat';
+import calendarRoute from '../api/calendar';
 
 const routes: Record<string, any> = {
   '/api/db': dbRoute,
@@ -15,6 +16,7 @@ const routes: Record<string, any> = {
   '/api/otp': otpRoute,
   '/api/assistant': assistantRoute,
   '/api/chat': chatRoute,
+  '/api/calendar': calendarRoute,
 };
 
 http.createServer(async (req: any, res: any) => {
