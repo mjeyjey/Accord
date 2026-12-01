@@ -120,9 +120,6 @@ export default function Login({ notice }) {
             {loading ? "Signing in…" : "Login"}
           </button>
           <button type="button" className="ghost gbtn" onClick={google}>Continue with Google</button>
-          <p className="auth-legal">
-            <a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a>
-          </p>
           <p className="foot">
             Need an account?{" "}
             <button
@@ -137,6 +134,9 @@ export default function Login({ notice }) {
         <p className="auth-contact">
           Concerns? Email{" "}
           <a href="mailto:accord.laconcepcioncollege@gmail.com">accord.laconcepcioncollege@gmail.com</a>
+        </p>
+        <p className="auth-legal">
+          <a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a>
         </p>
       </main>
 
