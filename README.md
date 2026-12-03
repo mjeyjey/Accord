@@ -99,10 +99,11 @@ The system supports three user roles — **Admin**, **Department Head**, and **P
 | Layer | Technology |
 |-------|-----------|
 | **Frontend** | React 18, React Router 6, Vite 5, TypeScript / JSX |
-| **Backend** | Vercel Serverless Functions (Node.js, TypeScript) |
+| **Backend** | Vercel Serverless Functions (Node.js, TypeScript / JavaScript) |
 | **Database** | Supabase (PostgreSQL) with Row-Level Security |
-| **Auth** | Supabase Auth + custom OTP via Nodemailer (Gmail SMTP) |
-| **AI Assistant** | Google Gemini API (optional) |
+| **Auth** | Supabase Auth + custom OTP via Nodemailer (Gmail SMTP) + Google OAuth |
+| **Calendar Sync** | Google Calendar API (OAuth 2.0 + AES-256-GCM encrypted tokens) |
+| **AI Assistant** | Google Gemini API (optional, REST with `gemini-3.5-flash-lite` / `gemini-3.5-flash`) |
 | **PDF Parsing** | pdfjs-dist |
 | **Spreadsheets** | SheetJS (xlsx) |
 | **Fonts** | Poppins, EB Garamond (Google Fonts) |
@@ -127,32 +128,46 @@ The database schema is defined in `supabase/schema.sql` with additional migratio
 | `notifications` | In-app notification messages |
 | `bulletins` | Announcements targeted to specific departments or all users |
 | `chat_messages` | Private messages between users |
+| `otp_codes` | One-time verification codes for login, signup, and account changes |
 | `otp_sessions` | OTP verification sessions for login/signup flows |
 | `trusted_devices` | Remembered device tokens for 7-day sessions |
+| `proctor_subjects` | Subjects taught by each proctor (conflict prevention) |
+| `calendar_links` | Google Calendar OAuth links and encrypted refresh tokens |
+| `calendar_events` | Synced Google Calendar event IDs mapped to schedule entries |
+| `conflict_alerts` | Deduplicated schedule conflict alert signatures |
+| `assistant_feedback` | User helpful/not-helpful feedback on AI assistant responses |
 
 ## Folder Structure
 
 ```
 exam-scheduler/
 ├── api/                    # Vercel serverless API functions
+│   ├── _conflicts.ts       # Automatic schedule conflict detection & alerts
+│   ├── _gcal.ts            # Google Calendar OAuth & event sync helpers
+│   ├── _gemini.js          # Gemini API integration helper
 │   ├── _lib.ts             # Supabase client, auth, audit log, pagination helpers
 │   ├── _notify.ts          # Email + in-app notification sender
 │   ├── _otp.ts             # OTP generation and verification
 │   ├── _password.ts        # Password validation rules
 │   ├── _scheduler.js       # Core schedule generation algorithm
-│   ├── _gemini.js          # Gemini API integration helper
-│   ├── db.ts               # CRUD operations for all tables
-│   ├── schedule.ts         # Schedule generation, approval, assignment endpoints
-│   ├── otp.ts              # Login, signup, password/email change OTP flows
-│   ├── signup.ts           # Proctor self-registration
 │   ├── assistant.ts        # AI assistant with keyword + Gemini fallback
-│   └── chat.ts             # Private messaging endpoints
+│   ├── calendar.ts         # Google Calendar OAuth connect, sync, disconnect
+│   ├── chat.ts             # Private messaging endpoints
+│   ├── db.ts               # CRUD operations for all tables
+│   ├── otp.ts              # Login, signup, password/email change OTP flows
+│   ├── schedule.ts         # Schedule generation, approval, assignment endpoints
+│   └── signup.ts           # Proctor self-registration
 ├── public/
-│   └── logo.png            # Application logo
+│   ├── google21c32a47bc6aa231.html # Google Search Console verification
+│   ├── logo.png            # Application logo
+│   ├── privacy.html        # Privacy Policy page
+│   └── terms.html          # Terms of Service page
 ├── scripts/
-│   ├── seed-demo.ts        # Seed database with demo data
-│   ├── curriculum.ts       # Curriculum data utilities
 │   ├── apply-split.mjs     # Migration helper
+│   ├── curriculum.ts       # Curriculum data utilities
+│   ├── fix-encoding.mjs    # Character encoding cleanup utility
+│   ├── seed-bsis.ts        # Seed BSIS curriculum/data
+│   ├── seed-demo.ts        # Seed database with demo data
 │   └── ts-to-js.mjs        # TypeScript to JavaScript converter
 ├── server/
 │   └── dev.ts              # Local development server (API on :3001)
@@ -239,8 +254,11 @@ Edit `.env` and fill in your credentials:
 | `GMAIL_APP_PASSWORD` | 16-character Google App Password |
 | `OTP_SECRET` | A long random secret string for OTP token signing |
 | `GEMINI_API_KEY` | *(Optional)* Google Gemini API key for the AI assistant |
-| `GEMINI_MODEL` | *(Optional)* Gemini model name (e.g., `gemini-pro`) |
-| `APP_URL` | *(Optional)* Application URL for email links |
+| `GEMINI_MODEL` | *(Optional)* Gemini model name (defaults to `gemini-3.5-flash-lite` with `gemini-3.5-flash` fallback) |
+| `GOOGLE_CLIENT_ID` | *(Optional)* Google OAuth 2.0 client ID for sign-in and Calendar sync |
+| `GOOGLE_CLIENT_SECRET` | *(Optional)* Google OAuth 2.0 client secret |
+| `GOOGLE_CALENDAR_REDIRECT_URI` | *(Optional)* OAuth callback URL for Google Calendar (e.g., `https://<domain>/api/calendar`) |
+| `GOOGLE_CALENDAR_TOKEN_KEY` | *(Optional)* 32-byte base64 key for AES-256-GCM encryption of Calendar refresh tokens |
 | `VITE_SUPABASE_URL` | Same as `SUPABASE_URL` (exposed to browser) |
 | `VITE_SUPABASE_ANON_KEY` | Same as `SUPABASE_ANON_KEY` (exposed to browser) |
 
@@ -248,7 +266,7 @@ Edit `.env` and fill in your credentials:
 
 ### 3. Set up the database
 
-In your Supabase project's SQL Editor, run the following files **in order**:
+In your Supabase project's SQL Editor, run `supabase/schema.sql` first, followed by the migration scripts in `supabase/`:
 
 1. `supabase/schema.sql` — Full schema, RLS policies, and seed data (10 departments, 18 programs)
 2. `supabase/migration-features.sql`
@@ -257,8 +275,14 @@ In your Supabase project's SQL Editor, run the following files **in order**:
 5. `supabase/migration-trusted-device.sql`
 6. `supabase/migration-accept-cutoff.sql`
 7. `supabase/migration-chat-tour.sql`
+8. `supabase/migration-availability-slots.sql`
+9. `supabase/migration-irregular-sections.sql`
+10. `supabase/migration-otp-dept-approvals.sql`
+11. `supabase/migration-proctor-subjects.sql`
+12. `supabase/migration-calendar-assistant-conflicts.sql`
+13. `supabase/migration-calendar-sync-status.sql`
 
-Additional optional migrations: `profile-avatar.sql`, `room-department.sql`, `trash.sql`
+Additional schema scripts: `profile-avatar.sql`, `room-department.sql`, `trash.sql`
 
 ### 4. Start the development server
 
@@ -295,7 +319,8 @@ All endpoints are under `/api/` and require OTP-authenticated sessions (cookie-b
 | `/api/schedule` | GET, POST, PATCH | Schedule generation, review/approval, proctor assignment/reassignment, room swap, emergency handling, curriculum/room import, backup. |
 | `/api/otp` | POST | OTP send/verify for login, signup, password change, email change, password reset. Logout with device cleanup. |
 | `/api/signup` | POST | Proctor self-registration with OTP email verification. |
-| `/api/assistant` | POST | AI assistant queries — keyword matching with Gemini API fallback. |
+| `/api/assistant` | POST | AI assistant queries and feedback — keyword matching with Gemini API fallback. |
+| `/api/calendar` | GET, POST | Google Calendar OAuth connection/callback, manual or automatic schedule sync, and disconnect. |
 | `/api/chat` | GET, POST | Private messaging — conversations list, message threads, unread counts, send messages. |
 
 ## Deployment
@@ -303,7 +328,7 @@ All endpoints are under `/api/` and require OTP-authenticated sessions (cookie-b
 Accord is configured for deployment on **Vercel**.
 
 1. Connect your GitHub repository to a Vercel project
-2. Set all environment variables from `.env.example` in the Vercel dashboard under **Settings → Environment Variables**. Google Calendar needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from a Google OAuth web client.
+2. Set all environment variables from `.env.example` in the Vercel dashboard under **Settings → Environment Variables**. Google Calendar requires `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALENDAR_REDIRECT_URI`, and `GOOGLE_CALENDAR_TOKEN_KEY`.
 3. Deploy — Vercel will automatically:
    - Build with `vite build`
    - Deploy API functions from the `api/` directory
@@ -312,13 +337,14 @@ Accord is configured for deployment on **Vercel**.
 #### Google OAuth and session setup
 - Enable Google as a provider in Supabase Authentication and enter the OAuth client ID and secret. Add Supabase's displayed callback URL to the Google OAuth client.
 - Add the production app origin (and any development origin) to Supabase's allowed redirect URLs; the app redirects back to the current origin after Google sign-in.
-- Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Vercel for Calendar API access.
+- Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALENDAR_REDIRECT_URI`, and `GOOGLE_CALENDAR_TOKEN_KEY` in Vercel for Calendar API access.
+- `public/privacy.html` and `public/terms.html` provide the Privacy Policy and Terms of Service pages for OAuth consent verification.
 - In Supabase Authentication → Sessions, leave **Time-box user sessions** and **Inactivity timeout** empty. Accord enforces its seven-day session limit.
 
 ### Vercel Configuration Highlights
 
-- `api/schedule.ts` has a 60-second function timeout (schedule generation)
-- `api/assistant.ts` has a 30-second function timeout (AI responses)
+- Deployed to the `sin1` (Singapore) region
+- All `api/**/*.ts` serverless functions have a 60-second `maxDuration` and bundle `public/logo.png`
 - Security headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security`
 
 ## Security
