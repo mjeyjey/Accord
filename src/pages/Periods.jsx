@@ -1015,7 +1015,6 @@ export default function Periods() {
                 <Icon name="trash" size={16} /> Delete period
               </button>
               <span style={{ flex: 1 }} />
-              <button className="ghost" onClick={() => setInfo(false)}>Close</button>
               <button disabled={locked} onClick={() => { setInfo(false); openEdit(); }}>
                 <Icon name="edit" size={16} /> Edit period
               </button>

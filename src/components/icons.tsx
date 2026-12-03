@@ -13,6 +13,8 @@ const P: Record<string, ReactNode> = {
   chat: <path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z" />,
   send: <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />,
   check: <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l3 3 5-6" /></>,
+  tick: <path d="M5 13l4 4L19 7" />,
+  ticks: <path d="M2 13l4 4L15 8M8 13l4 4L22 7" />,
   alert: <><path d="M12 3l10 18H2L12 3z" /><path d="M12 10v5M12 18h.01" /></>,
   flag: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
   door: <path d="M5 21V4h10v17M3 21h18M12 12h.01" />,

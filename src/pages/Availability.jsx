@@ -159,8 +159,8 @@ export default function Availability() {
   const current = () => {
     if (!open.length)
       return (
-        <section className="card tipcard">
-          <span className="tipico">
+        <section className="card avail-empty">
+          <span className="tipico tipico--plain">
             <Icon name="clock" />
           </span>
           <p>

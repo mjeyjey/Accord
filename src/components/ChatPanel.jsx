@@ -35,7 +35,13 @@ export default function ChatPanel({ open, onClose, onUnread }) {
   const loadThread = (id) => api.get(`chat?action=messages&with=${id}`)
     .then((m) => {
       if (peerRef.current !== id) return;
-      setMsgs((old) => (old.length === m.length && old[old.length - 1]?.id === m[m.length - 1]?.id ? old : m));
+      setMsgs((old) => (
+        old.length === m.length &&
+        old[old.length - 1]?.id === m[m.length - 1]?.id &&
+        old.every((x, i) => x.read === m[i]?.read)
+          ? old
+          : m
+      ));
     }).catch(() => {});
 
   useEffect(() => {
@@ -136,7 +142,18 @@ export default function ChatPanel({ open, onClose, onUnread }) {
               {(i === 0 || dayKey(msgs[i - 1].created_at) !== dayKey(m.created_at)) && <small className="cday">{dayLabel(m.created_at)}</small>}
               <div className={`msg ${m.mine ? 'user' : 'bot'}`}>
                 {m.body}
-                <small className="mt">{clock(m.created_at)}{m.mine && m.read ? ' · Seen' : ''}</small>
+                <small className="mt">
+                  {clock(m.created_at)}
+                  {m.mine && (
+                    <span
+                      className={`mstatus ${m.read ? 'seen' : ''}`}
+                      title={m.read ? 'Seen' : 'Delivered'}
+                      aria-label={m.read ? 'Seen' : 'Delivered'}
+                    >
+                      <Icon name={m.read ? 'ticks' : 'tick'} size={13} />
+                    </span>
+                  )}
+                </small>
               </div>
             </div>
           ))}
