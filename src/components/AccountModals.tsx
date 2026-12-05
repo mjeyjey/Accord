@@ -224,7 +224,7 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
   return (
     <Modal title="Settings" onClose={onClose} footer={<button type="button" className="ghost" onClick={onClose}>Close</button>}>
       <div className="tabs">
-        <button type="button" className={tab === 'password' ? 'on' : ''} onClick={() => setTab('password')}>Change password</button>
+        <button type="button" className={tab === 'password' ? 'on' : ''} onClick={() => setTab('password')}>Security</button>
         <button type="button" className={tab === 'theme' ? 'on' : ''} onClick={() => setTab('theme')}>Theme</button>
         <button type="button" className={tab === 'calendar' ? 'on' : ''} onClick={() => setTab('calendar')}>Calendar</button>
       </div>
