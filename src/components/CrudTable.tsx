@@ -22,6 +22,7 @@ interface Props {
   allowAdd?: boolean; allowEdit?: boolean; allowDelete?: boolean;
   rowExtra?: (r: any, reload: () => void) => ReactNode;
   editExtra?: (r: any, reload: () => void) => ReactNode;
+  addExtra?: ReactNode;
   reloadKey?: any; hint?: string; toolbar?: ReactNode;
   addMenu?: { label: string; onClick: () => void }[];
   filters?: { key: string; label: string; options: { value: string; label: string }[]; test: (r: any, v: string) => boolean }[];
@@ -258,7 +259,7 @@ export default function CrudTable(p: Props) {
             </div>}
           </div>); })()}
         {p.toolbar}
-        <button className="ghost" disabled={locked} onClick={() => { setSelecting(!selecting); setSel(new Set()); setBulk(null); }}>{selecting ? 'Cancel' : 'Select'}</button>
+        {!mobile && <button className="ghost" disabled={locked} onClick={() => { setSelecting(!selecting); setSel(new Set()); setBulk(null); }}>{selecting ? 'Cancel' : 'Select'}</button>}
         {p.allowAdd !== false && (p.addMenu?.length ? (
           <div className="menu">
             <button disabled={locked} onClick={() => setAddOpen(!addOpen)}>+ Add ▾</button>
@@ -274,6 +275,7 @@ export default function CrudTable(p: Props) {
       {loadErr && <div className="alert error">{loadErr}</div>}
 
       {form && <Modal title={`Add: ${p.title}`} onClose={() => setForm(null)} footer={<>
+        {p.addExtra && <>{p.addExtra}<span style={{ flex: 1 }} /></>}
         <button type="button" className="ghost" onClick={() => setForm(null)}>Cancel</button>
         <button type="submit" form="crudform" disabled={saving || locked} aria-busy={saving || locked}>{saving ? 'Saving…' : 'Save'}</button>
       </>}>
@@ -307,11 +309,11 @@ export default function CrudTable(p: Props) {
         </Modal>
       )}
 
-      {selecting && selRows.length > 0 && <div className="selbar">
+      {selecting && (selRows.length > 0 || mobile) && <div className="selbar">
         <span>{selRows.length} selected</span><span className="grow" />
         {p.allowEdit !== false && bulkFields.length > 0 && <button className="ghost sm" disabled={locked} onClick={() => { setEdit(null); setForm(null); setBulk({}); setFormErr(''); }}>Bulk edit</button>}
         {p.allowDelete !== false && <button className="ghost red sm" disabled={locked} onClick={bulkDelete}>Delete selected</button>}
-        <button className="ghost sm" onClick={() => { setSel(new Set()); setBulk(null); }}>Clear</button>
+        <button className="ghost sm" onClick={() => { setSel(new Set()); setBulk(null); if (mobile) setSelecting(false); }}>{mobile ? 'Cancel' : 'Clear'}</button>
       </div>}
 
       {selecting && bulk && selRows.length > 0 && <div className="inline-edit">

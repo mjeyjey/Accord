@@ -307,7 +307,7 @@ export default function Config() {
               </>
             ) : null
           }
-          toolbar={
+          addExtra={
             <ImportCurriculum
               programs={progs}
               deps={deps}
@@ -503,7 +503,7 @@ export default function Config() {
           reloadKey={rk}
           filter={admin ? byDept : undefined}
           filters={[{ key: "floor", label: "Floor", options: floorOpts, test: (r, v) => r.floor === v }]}
-          addMenu={[{ label: "Import", onClick: () => setRoomImport(true) }]}
+          addExtra={<button className="ghost" onClick={() => setRoomImport(true)}>Import rooms</button>}
           sort={(a, b) =>
             FLOORS.indexOf(a.floor) - FLOORS.indexOf(b.floor) ||
             cmp(a.name, b.name)

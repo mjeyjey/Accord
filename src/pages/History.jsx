@@ -13,8 +13,6 @@ import ExportMenu from "../components/ExportMenu";
 import { exportTable } from "../lib/exportTable";
 import Trash from "../components/Trash";
 import EndedPeriods from "../components/EndedPeriods";
-import { save } from "../lib/exportSchedule";
-import { useMe } from "../lib/me";
 import Icon from "../components/icons";
 const ACTIONS = {
   create: { label: "Added", tone: "green" },
@@ -118,7 +116,6 @@ function ago(iso) {
 }
 export default function History({ trashOnly = false }) {
   const ui = useUi();
-  const me = useMe();
   const [sp] = useSearchParams();
   const [locked, guard] = useLock();
   const [rows, setRows] = useState(null);
@@ -173,18 +170,6 @@ export default function History({ trashOnly = false }) {
         ],
       });
       ui.toast.success("Export ready");
-    } catch (e) {
-      ui.toast.error(e.message);
-    }
-  });
-  const backup = guard(async () => {
-    try {
-      const data = await api.action("backup", {});
-      save(
-        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
-        `Accord_Backup_${new Date().toISOString().slice(0, 10)}.json`,
-      );
-      ui.toast.success("Backup downloaded");
     } catch (e) {
       ui.toast.error(e.message);
     }
@@ -257,16 +242,6 @@ export default function History({ trashOnly = false }) {
               onExport={doExport}
               disabled={!shown.length || locked}
             />
-            {me.role === "admin" && (
-              <button
-                className="ghost"
-                disabled={locked}
-                aria-busy={locked}
-                onClick={backup}
-              >
-                Download backup
-              </button>
-            )}
           </div>
           {rows === null ? (
             <TableSkeleton rows={8} cols={4} />

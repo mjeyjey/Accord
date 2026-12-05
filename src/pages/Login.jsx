@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "../lib/supabase";
+import { hasActiveSession, supabase } from "../lib/supabase";
 import { LogoMark } from "../components/Logo";
 import { Field, Modal, useLock } from "../components/ui";
 import SignupModal from "../components/SignupModal";
@@ -32,8 +32,11 @@ export default function Login({ notice }) {
   const [locked, guard] = useLock();
   const google = async () => {
     if (!agree) return setErrs({ ...errs, agree: "Please agree to the Terms and Conditions to continue" });
-    const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
-    if (error) setFormErr(error.message);
+    try {
+      if (await hasActiveSession()) return setFormErr("An account is already signed in in this browser. Use the existing account or log out first.");
+      const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+      if (error) setFormErr(error.message);
+    } catch (error) { setFormErr(error.message); }
   };
   const submit = guard(async (e) => {
     e.preventDefault();
@@ -45,6 +48,17 @@ export default function Login({ notice }) {
     setErrs(er);
     if (Object.keys(er).length) return;
     setLoading(true);
+    try {
+      if (await hasActiveSession()) {
+        setFormErr("An account is already signed in in this browser. Use the existing account or log out first.");
+        setLoading(false);
+        return;
+      }
+    } catch (error) {
+      setFormErr(error.message);
+      setLoading(false);
+      return;
+    }
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password,

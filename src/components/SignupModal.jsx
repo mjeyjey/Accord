@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { supabase } from "../lib/supabase";
+import { hasActiveSession, supabase } from "../lib/supabase";
 import { Field, Modal, useLock } from "./ui";
 import { passwordProblem, PASSWORD_RULE } from "../lib/password";
 import SubjectPicker from "./SubjectPicker";
@@ -47,6 +47,13 @@ export default function SignupModal({ onClose }) {
     await api.otp({ action: "send_public", purpose: "signup", email: f.email });
     setWait(45);
   });
+  const google = async () => {
+    try {
+      if (await hasActiveSession()) return setErr("An account is already signed in in this browser. Use the existing account or log out first.");
+      const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+      if (error) setErr(error.message);
+    } catch (e) { setErr(e.message); }
+  };
   const submit = guard(async (e) => {
     e.preventDefault();
     setErr("");
@@ -134,7 +141,7 @@ export default function SignupModal({ onClose }) {
           {err && <div className="alert error">{err}</div>}
           {step === "form" ? (
             <>
-              <button type="button" className="ghost gbtn" style={{ marginBottom: 12 }} onClick={() => supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } })}>Sign up with Google</button>
+              <button type="button" className="ghost gbtn" style={{ marginBottom: 12 }} onClick={google}>Sign up with Google</button>
               <p className="muted" style={{ marginTop: 0 }}>
                 {f.role === "head"
                   ? "Department head accounts must be approved by an admin before first login."

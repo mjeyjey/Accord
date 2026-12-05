@@ -23,11 +23,11 @@ const shrink = (file: File) => new Promise<string>((res, rej) => {
   img.src = url;
 });
 
-export function ProfileModal({ me, onClose, onSaved, onEmailChanged }: {
-  me: Me; onClose: () => void; onSaved: (m: Partial<Me>) => void; onEmailChanged: (email: string) => void;
+export function ProfileModal({ me, onClose, onSaved }: {
+  me: Me; onClose: () => void; onSaved: (m: Partial<Me>) => void;
 }) {
   const ui = useUi();
-  const [tab, setTab] = useState<'profile' | 'email' | 'subjects'>('profile');
+  const [tab, setTab] = useState<'profile' | 'subjects'>('profile');
   const [name, setName] = useState(me.full_name);
   const [pic, setPic] = useState<string | null>(me.avatar_url || null);
   const [nameErr, setNameErr] = useState('');
@@ -60,12 +60,11 @@ export function ProfileModal({ me, onClose, onSaved, onEmailChanged }: {
         <button type="button" className="ghost" onClick={onClose}>Cancel</button>
         <button type="submit" form="profform" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </> : <button type="button" className="ghost" onClick={onClose}>Close</button>}>
-      <div className="tabs">
+      {me.role !== 'admin' && <div className="tabs">
         <button type="button" className={tab === 'profile' ? 'on' : ''} onClick={() => setTab('profile')}>Profile</button>
-        <button type="button" className={tab === 'email' ? 'on' : ''} onClick={() => setTab('email')}>Change email</button>
-        {me.role !== 'admin' && <button type="button" className={tab === 'subjects' ? 'on' : ''} onClick={() => setTab('subjects')}>My subjects</button>}
-      </div>
-      {tab === 'subjects' ? <MySubjects me={me} /> : tab === 'email' ? <ChangeEmailForm me={me} onChanged={(email) => { onEmailChanged(email); onClose(); }} /> : <form id="profform" onSubmit={submit} noValidate>
+        <button type="button" className={tab === 'subjects' ? 'on' : ''} onClick={() => setTab('subjects')}>My subjects</button>
+      </div>}
+      {tab === 'subjects' ? <MySubjects me={me} /> : <form id="profform" onSubmit={submit} noValidate>
         {err && <div className="alert error">{err}</div>}
         <div className="row" style={{ marginBottom: 16 }}>
           {pic ? <img className="pfp" src={pic} alt="" /> : <span className="pfp">{initials(name)}</span>}
@@ -78,7 +77,7 @@ export function ProfileModal({ me, onClose, onSaved, onEmailChanged }: {
         <div className="fields" style={{ gridTemplateColumns: '1fr' }}>
           <Field label="Full name *" error={nameErr}><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Email"><input type="email" value={me.email || ''} disabled readOnly /></Field>
-          <small className="muted">To change your email, open the Change email tab above.</small>
+          <small className="muted">Change your email in Settings under Security.</small>
         </div>
       </form>}
     </Modal>
@@ -171,7 +170,7 @@ function ChangeEmailForm({ me, onChanged }: { me: Me; onChanged: (email: string)
   );
 }
 
-export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) {
+export function SettingsModal({ me, onClose, onEmailChanged }: { me: Me; onClose: () => void; onEmailChanged: (email: string) => void }) {
   const ui = useUi();
   const [cur, setCur] = useState('');
   const [pw, setPw] = useState('');
@@ -248,29 +247,44 @@ export function SettingsModal({ me, onClose }: { me: Me; onClose: () => void }) 
       {tab === 'calendar' && <CalendarTab role={me.role} />}
 
       {tab === 'password' && (
-        <form id="pwform" onSubmit={submit} noValidate>
-          {err && <div className="alert error">{err}</div>}
-          {step === 'form' ? (
-            <div className="fields" style={{ gridTemplateColumns: '1fr' }}>
-              <Field label="Current password"><input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></Field>
-              <Field label="New password"><input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
-              <small className="muted">{PASSWORD_RULE}</small>
-              <Field label="Confirm new password"><input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
-            </div>
-          ) : (
-            <div className="fields" style={{ gridTemplateColumns: '1fr' }}>
-              <p className="muted" style={{ margin: 0 }}>We sent a 6-digit code to {me.email}. Enter it to confirm the change.</p>
-              <Field label="Verification code">
-                <input inputMode="numeric" maxLength={6} autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
-              </Field>
-            </div>
-          )}
-          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-            {step === 'code' && <button type="button" className="ghost" disabled={wait > 0 || busy}
-              onClick={() => sendCode().catch((e) => setErr(e.message))}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>}
-            <button type="submit" disabled={busy}>{busy ? 'Please wait…' : step === 'form' ? 'Send code' : 'Change password'}</button>
-          </div>
-        </form>
+        <>
+          <details className="fold" style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', marginBottom: 10 }}>
+            <summary style={{ fontWeight: 600 }}>
+              <span style={{ flex: 1 }}>Change email</span>
+              <span className="chev" />
+            </summary>
+            <ChangeEmailForm me={me} onChanged={onEmailChanged} />
+          </details>
+          <details className="fold" style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px' }}>
+            <summary style={{ fontWeight: 600 }}>
+              <span style={{ flex: 1 }}>Change password</span>
+              <span className="chev" />
+            </summary>
+            <form id="pwform" onSubmit={submit} noValidate>
+              {err && <div className="alert error">{err}</div>}
+              {step === 'form' ? (
+                <div className="fields" style={{ gridTemplateColumns: '1fr' }}>
+                  <Field label="Current password"><input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></Field>
+                  <Field label="New password"><input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+                  <small className="muted">{PASSWORD_RULE}</small>
+                  <Field label="Confirm new password"><input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>
+                </div>
+              ) : (
+                <div className="fields" style={{ gridTemplateColumns: '1fr' }}>
+                  <p className="muted" style={{ margin: 0 }}>We sent a 6-digit code to {me.email}. Enter it to confirm the change.</p>
+                  <Field label="Verification code">
+                    <input inputMode="numeric" maxLength={6} autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+                  </Field>
+                </div>
+              )}
+              <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+                {step === 'code' && <button type="button" className="ghost" disabled={wait > 0 || busy}
+                  onClick={() => sendCode().catch((e) => setErr(e.message))}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button>}
+                <button type="submit" disabled={busy}>{busy ? 'Please wait…' : step === 'form' ? 'Send code' : 'Change password'}</button>
+              </div>
+            </form>
+          </details>
+        </>
       )}
     </Modal>
   );

@@ -9,3 +9,9 @@ export const supabase = createClient(
   import.meta.env.VITE_SUPABASE_ANON_KEY as string,
   { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } },
 );
+
+export async function hasActiveSession() {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return !!data.session;
+}

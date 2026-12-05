@@ -332,7 +332,6 @@ export default function App() {
         ["/requests", "Assignment requests", "flag"],
         ["/availability", "My availability", "clock"],
       ];
-  const first = me.full_name.split(" ")[0];
   const today = new Date().toLocaleDateString("en-PH", {
     weekday: "long",
     month: "long",
@@ -420,7 +419,7 @@ export default function App() {
           <header className="topbar">
             <div>
               <small>
-                Hello, {first} · {today}
+                {today}
               </small>
               <h1>{TITLES[pathname] || "Accord"}</h1>
             </div>
@@ -496,13 +495,12 @@ export default function App() {
         </div>
       </div>
 
-      {showPw && <SettingsModal me={me} onClose={() => setShowPw(false)} />}
+      {showPw && <SettingsModal me={me} onClose={() => setShowPw(false)} onEmailChanged={(email) => setMe({ ...me, email })} />}
       {showProfile && (
         <ProfileModal
           me={me}
           onClose={() => setShowProfile(false)}
           onSaved={(m) => setMe({ ...me, ...m })}
-          onEmailChanged={(email) => setMe({ ...me, email })}
         />
       )}
       {tourOn && <Suspense fallback={null}><Tour role={me.role} onClose={finishTour} /></Suspense>}
