@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { db, authenticate, fetchAll } from "./_lib.js";
 import { sendMail, emailLayout, APP_URL } from "./_otp.js";
 
@@ -85,9 +86,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (error) throw error;
       if (p.email && !burst) {
         const esc = (s: string) => s.replace(/[&<>\"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-        await sendMail(p.email, `${me.full_name} sent you a message`, `${me.full_name} wrote:\n\n${body}\n\nOpen Accord to reply: ${APP_URL}`,
+        const email = sendMail(p.email, `${me.full_name} sent you a message`, `${me.full_name} wrote:\n\n${body}\n\nOpen Accord to reply: ${APP_URL}`,
           emailLayout({ preheader: body.slice(0, 90), heading: `New message from ${me.full_name}`, intro: `<b>${esc(me.full_name)}</b> wrote:<br><br><span style="white-space:pre-wrap">${esc(body)}</span>`, note: `Open <a href="${APP_URL}">Accord</a> to reply. Replies must be sent inside Accord.`, to: p.email })
         ).catch((e: any) => console.error("chat mail:", e?.message));
+        try { waitUntil(email); } catch { /* Local development keeps the pending mail promise alive. */ }
       }
       return res.status(201).json({ id: data.id, mine: true, body: data.body, created_at: data.created_at, read: false });
     }

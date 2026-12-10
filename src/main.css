@@ -361,10 +361,8 @@ nav a.active, aside, aside:hover, aside:focus-within { box-shadow: none !importa
 /* Clickable logo */
 .logolink { display: block; color: inherit; text-decoration: none; }
 
-/* Export button moved outside the department summary. */
-.progwrap { position: relative; }
-.progact { position: absolute; top: 12px; right: 56px; z-index: 2; }
-@media (max-width: 600px) { .progact { top: 10px; right: 46px; } }
+/* Program export stays inside the program container's summary. */
+.progact { flex: none; margin-left: auto; }
 
 /* Small-screen explanations and compact configuration lists. */
 @media (max-width: 600px) {
@@ -672,10 +670,11 @@ input[placeholder*="earch"], input[placeholder*="earch"]:focus {
 /* phone: exam period layout */
 @media (max-width: 600px) {
   .per .grid { grid-template-columns: repeat(3, 1fr); }
+  .per > .pagehead { align-items: stretch; }
+  .per > .pagehead > button { width: 100%; }
 
   /* export button goes above the department card instead of floating on top of it */
-  .progwrap { display: flex; flex-direction: column; }
-  .progact { order: -1; position: static; align-self: flex-end; margin: 0 0 6px; }
+  .progact { order: 5; align-self: flex-end; margin: 0; }
 
   /* department header: row 1 = logo + code + arrow, row 2 = info, row 3 = badges */
   details.prog summary { gap: 6px 10px; }

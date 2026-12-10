@@ -27,6 +27,7 @@ export default function ChatPanel({ open, onClose, onUnread }) {
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState('');
   const peerRef = useRef(null);
+  const pendingRef = useRef(new Set());
   const end = useRef(null);
 
   const loadConvos = () => api.get('chat?action=conversations')
@@ -35,13 +36,23 @@ export default function ChatPanel({ open, onClose, onUnread }) {
   const loadThread = (id) => api.get(`chat?action=messages&with=${id}`)
     .then((m) => {
       if (peerRef.current !== id) return;
-      setMsgs((old) => (
-        old.length === m.length &&
-        old[old.length - 1]?.id === m[m.length - 1]?.id &&
-        old.every((x, i) => x.read === m[i]?.read)
-          ? old
-          : m
-      ));
+      setMsgs((old) => {
+        const keepRecent = old.filter((x) => {
+          if (m.some((serverMsg) => serverMsg.id === x.id)) return false;
+          if (Date.now() - new Date(x.created_at).getTime() >= 60000) return false;
+          return !pendingRef.current.has(x.id) || !m.some((serverMsg) =>
+            serverMsg.mine && serverMsg.body === x.body &&
+            Math.abs(new Date(serverMsg.created_at) - new Date(x.created_at)) < 60000
+          );
+        });
+        const next = [...m, ...keepRecent].sort((a, b) =>
+          new Date(a.created_at) - new Date(b.created_at)
+        );
+        if (old.length === next.length && old.every((x, i) =>
+          x.id === next[i]?.id && x.read === next[i]?.read
+        )) return old;
+        return next;
+      });
     }).catch(() => {});
 
   useEffect(() => {
@@ -72,12 +83,38 @@ export default function ChatPanel({ open, onClose, onUnread }) {
     e.preventDefault();
     const body = text.trim();
     if (!body || sending || !peer) return;
+    const recipient = peer.id;
+    const pendingId = `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const optimistic = {
+      id: pendingId, mine: true, body, created_at: new Date().toISOString(), read: false,
+    };
+    pendingRef.current.add(pendingId);
+    setMsgs((l) => [...l, optimistic]);
+    setText('');
     setSending(true); setErr('');
     try {
-      const m = await api.post('chat', { to: peer.id, body });
-      setMsgs((l) => [...l, m]); setText(''); loadConvos();
-    } catch (x) { setErr(x.message); }
-    setSending(false);
+      const m = await api.post('chat', { to: recipient, body });
+      pendingRef.current.delete(pendingId);
+      if (peerRef.current === recipient) {
+        setMsgs((l) => {
+          const byId = new Map(l.filter((x) => x.id !== pendingId).map((x) => [x.id, x]));
+          byId.set(m.id, m);
+          return [...byId.values()].sort((a, b) =>
+            new Date(a.created_at) - new Date(b.created_at)
+          );
+        });
+      }
+      loadConvos();
+    } catch (x) {
+      pendingRef.current.delete(pendingId);
+      if (peerRef.current === recipient) {
+        setMsgs((l) => l.filter((m) => m.id !== pendingId));
+        setText((current) => current || body);
+        setErr(x.message);
+      }
+    } finally {
+      setSending(false);
+    }
   };
 
   const shown = (people || []).filter((p) => {

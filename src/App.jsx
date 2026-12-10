@@ -188,11 +188,6 @@ export default function App() {
     document.addEventListener("visibilitychange", v);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
   }, [me?.id]);
-  // Always start on the dashboard: on page refresh and right after logging in.
-  useEffect(() => {
-    if (pathname !== "/") nav("/", { replace: true });
-    window.scrollTo(0, 0);
-  }, [me?.id]);
   const refreshBulls = () =>
     api
       .list("bulletins")

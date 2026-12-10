@@ -708,6 +708,14 @@ export default function Periods() {
                 )}
                 {pending > 0 && <Badge tone="amber">{pending} pending</Badge>}
                 <span className="chev" />
+                <div className="progact" title={HINT}>
+                  <ExportMenu
+                    small
+                    label="Export"
+                    onExport={(f) => doExportMany(list, f, info.code)}
+                    disabled={locked || !list.some((y) => y.count)}
+                  />
+                </div>
               </summary>
               <div className="yeargrid">
                 {list.map((y, i) => {
@@ -767,14 +775,6 @@ export default function Periods() {
                 })}
               </div>
             </details>
-            <div className="progact" title={HINT}>
-              <ExportMenu
-                small
-                label="Export"
-                onExport={(f) => doExportMany(list, f, info.code)}
-                disabled={locked || !list.some((y) => y.count)}
-              />
-            </div>
           </div>
         );
       })}
