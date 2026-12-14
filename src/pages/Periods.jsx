@@ -138,6 +138,27 @@ export default function Periods() {
     setForm({ ...form, [k]: v });
     setFerr({ ...ferr, [k]: "" });
   };
+  const setStartDate = (v) => {
+    if (!v) {
+      setF("start_date", v);
+      return;
+    }
+    let nextEnd = form.end_date;
+    if (!nextEnd) {
+      nextEnd = v;
+    } else if (nextEnd.slice(0, 7) !== v.slice(0, 7)) {
+      const [y, m] = v.split("-").map(Number);
+      const maxDay = new Date(y, m, 0).getDate();
+      const curDay = Number(nextEnd.slice(8, 10)) || Number(v.slice(8, 10));
+      const day = String(Math.min(curDay, maxDay)).padStart(2, "0");
+      nextEnd = `${v.slice(0, 7)}-${day}`;
+      if (nextEnd < v) nextEnd = v;
+    } else if (nextEnd < v) {
+      nextEnd = v;
+    }
+    setForm({ ...form, start_date: v, end_date: nextEnd });
+    setFerr({ ...ferr, start_date: "", end_date: nextEnd !== form.end_date ? "" : ferr.end_date });
+  };
   const openNew = () => {
     setEditId("");
     setForm({ ...BLANK });
@@ -929,12 +950,13 @@ export default function Periods() {
                 <input
                   type="date"
                   value={form.start_date}
-                  onChange={(e) => setF("start_date", e.target.value)}
+                  onChange={(e) => setStartDate(e.target.value)}
                 />
               </Field>
               <Field label="End date *" error={ferr.end_date}>
                 <input
                   type="date"
+                  min={form.start_date || undefined}
                   value={form.end_date}
                   onChange={(e) => setF("end_date", e.target.value)}
                 />

@@ -739,4 +739,48 @@ input[placeholder*="earch"], input[placeholder*="earch"]:focus {
 
 @media (max-width: 600px) {
   .dash .epp { order: 2; }
+
+  /* Phone breathing room: keep existing organization, relieve cramped spacing */
+  .layout, .layout.np { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
+  .content { padding: 16px 16px 32px; }
+  .topbar { padding: 16px 18px; margin-bottom: 16px; gap: 12px; }
+  .pagehead { margin-bottom: 14px; gap: 12px; }
+
+  .card { padding: 18px 16px; margin-bottom: 16px; border-radius: 22px; }
+  .card-head { margin-bottom: 12px; }
+  .dash { gap: 16px; }
+  .two, .charts { gap: 16px; }
+
+  .grid { gap: 10px; margin-bottom: 16px; }
+  .tile, .stat { padding: 14px 8px; gap: 6px; border-radius: 18px; }
+
+  .per { gap: 14px; }
+  .per > .pagehead, .per > .card, .per > .grid, .per > .toggles { margin-bottom: 0; }
+  .per-top, .per-actions, .per-fbar { gap: 10px; }
+  .per-meta { gap: 10px; }
+  .toggles { gap: 10px; margin: 0 0 16px; }
+  .bar { gap: 10px; }
+
+  .progwrap details.prog { margin-bottom: 0; }
+  details.prog { margin-bottom: 16px; }
+  details.prog summary { padding: 16px 18px; gap: 8px 12px; }
+  .yeargrid { padding: 14px 16px 18px; gap: 14px; }
+  .yearcard { padding: 16px 18px; gap: 10px; border-radius: 20px; }
+  .yc-actions { padding-top: 10px; gap: 10px; }
+
+  .overlay { padding: 14px; }
+  .modal header { padding: 18px 20px 8px; }
+  .mbody { padding: 12px 20px 20px; }
+  .modal footer { padding: 14px 20px; gap: 10px; }
+  .fields { gap: 14px; }
+  .checks { padding: 14px; gap: 8px 12px; }
+
+  .mlist, .daylist { gap: 10px; }
+  .mrow { padding: 14px 16px; gap: 12px; }
+  .daylist li { padding: 12px 14px; gap: 8px; }
+  .batch { padding: 16px; margin-top: 14px; }
+  .bhead { gap: 8px 12px; margin-bottom: 10px; }
+  .phero { padding: 18px; gap: 14px; margin-bottom: 16px; }
+  .pstats { gap: 10px; }
+  .pstats div { padding: 12px 10px; }
 }
