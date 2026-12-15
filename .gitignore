@@ -4,3 +4,5 @@ dist
 .env.*
 .vercel
 .local-backups
+.agents/
+.github/skills/
