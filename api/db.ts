@@ -14,10 +14,12 @@ const MGR: Role[] = ["admin", "head"];
 // Who can read/write each table. Heads are further limited to their own department (see inScope).
 const RULES: Record<string, { read: Role[]; write: Role[]; select: string }> = {
   departments: { read: ALL, write: MGR, select: "*" },
+  buildings: { read: ALL, write: MGR, select: "*" },
+  floors: { read: ALL, write: MGR, select: "*, building:buildings(code,name)" },
   programs: {
     read: ALL,
     write: MGR,
-    select: "*, department:departments(code,name)",
+    select: "*, department:departments(code,name), building:buildings(code,name)",
   },
   profiles: {
     read: MGR,
@@ -34,7 +36,7 @@ const RULES: Record<string, { read: Role[]; write: Role[]; select: string }> = {
     write: MGR,
     select: "*, program:programs(code,department_id)",
   },
-  rooms: { read: ALL, write: MGR, select: "*, department:departments(code)" },
+  rooms: { read: ALL, write: MGR, select: "*, department:departments(code), building:buildings(code,name)" },
   availability: {
     read: ALL,
     write: ALL,
@@ -45,13 +47,22 @@ const RULES: Record<string, { read: Role[]; write: Role[]; select: string }> = {
     read: ALL,
     write: MGR,
     select:
-      "*, section:sections(name,year_level,student_count), subject:subjects(code,title), room:rooms(name,floor,capacity), proctor:profiles(full_name), program:programs(code,department_id), period:exam_periods(id,name,semester,start_date,end_date)",
+      "*, section:sections(name,year_level,student_count), subject:subjects(code,title), room:rooms(name,floor,capacity,building:buildings(code)), proctor:profiles(full_name), program:programs(code,department_id), period:exam_periods(id,name,semester,start_date,end_date)",
   },
   audit_log: { read: ["admin"], write: [], select: "*, user:profiles(full_name,avatar_url)" },
   bulletins: { read: ALL, write: ["admin"], select: "*, department:departments(code), author:profiles(role)" },
   notifications: { read: ALL, write: ALL, select: "*" },
 };
 const SCOPED = ["programs", "subjects", "sections", "schedules"];
+
+// A room or program must use a floor that exists in its building.
+async function checkPlacement(row: any): Promise<string | null> {
+  if (!row.building_id) return "Choose a building";
+  if (!row.floor) return "Choose a floor";
+  const { count } = await db.from("floors").select("id", { count: "exact", head: true })
+    .eq("building_id", row.building_id).eq("name", row.floor);
+  return count ? null : "That floor does not exist in the selected building. Add it in Configuration > Buildings.";
+}
 
 async function inScope(me: Me, table: string, row: any): Promise<boolean> {
   if (me.role !== "head") return true;
@@ -86,7 +97,7 @@ async function checkSchedule(
   body.status = "scheduled";
   body.reason = null;
   const [{ data: room }, { data: sec }, { data: clash }] = await Promise.all([
-    db.from("rooms").select("name,capacity").eq("id", m.room_id).single(),
+    db.from("rooms").select("name,capacity,building:buildings(code)").eq("id", m.room_id).single(),
     db
       .from("sections")
       .select("name,student_count")
@@ -102,7 +113,7 @@ async function checkSchedule(
   ]);
   const c: any[] = clash || [];
   if (room && sec && room.capacity < sec.student_count)
-    return `Room ${room.name} holds ${room.capacity} but the section has ${sec.student_count} students`;
+    return `Room ${(room as any).building?.code ?? ""} ${room.name} holds ${room.capacity} but the section has ${sec.student_count} students`;
   if (c.some((x) => x.room_id === m.room_id))
     return "That room is already used at that time";
   if (m.proctor_id && c.some((x) => x.proctor_id === m.proctor_id))
@@ -153,6 +164,7 @@ async function announcePeriod(me: Me, p: any) {
 }
 
 async function createUser(me: Me, body: any, res: VercelResponse) {
+  const requestedRole = body.role;
   if (me.role === "head") {
     if (!me.department_id)
       return res
@@ -166,23 +178,53 @@ async function createUser(me: Me, body: any, res: VercelResponse) {
     return res
       .status(400)
       .json({ error: "Name, email, password and role are required" });
+  if (requestedRole === "admin" && me.role !== "admin") return res.status(403).json({ error: "Only a Head Admin can create a Head Admin" });
+  if (!["admin", "head", "proctor"].includes(role)) return res.status(400).json({ error: "Invalid role" });
+  if (role === "admin" && me.role !== "admin") return res.status(403).json({ error: "Only a Head Admin can create a Head Admin" });
   const pwBad = passwordProblem(String(password));
   if (pwBad) return res.status(400).json({ error: pwBad });
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const emailPattern = normalizedEmail.replace(/[\\%_]/g, "\\$&");
+  const { data: existingProfile, error: profileLookupError } = await db
+    .from("profiles")
+    .select("full_name, role, department_id")
+    .ilike("email", emailPattern)
+    .limit(1)
+    .maybeSingle();
+  if (profileLookupError)
+    return res.status(500).json({ error: "Could not check whether this email is already registered" });
+  if (existingProfile) {
+    const canIdentify = me.role === "admin" ||
+      (existingProfile.role === "proctor" && existingProfile.department_id === me.department_id);
+    if (canIdentify) {
+      const roleLabel = existingProfile.role === "admin"
+        ? "Head Admin"
+        : existingProfile.role === "head" ? "Department Head" : "Proctor";
+      return res.status(409).json({
+        error: `This email is already registered to ${existingProfile.full_name} (${roleLabel}). Please use a different email.`,
+      });
+    }
+    return res.status(409).json({ error: "This email is already registered to another account. Please use a different email." });
+  }
   const { data, error } = await db.auth.admin.createUser({
-    email,
+    email: normalizedEmail,
     password,
     email_confirm: true,
   });
-  if (error || !data.user)
-    return res
-      .status(400)
-      .json({ error: error?.message || "Could not create the user" });
+  if (error || !data.user) {
+    const duplicate = error?.code === "email_exists" || /already (registered|exists)/i.test(error?.message || "");
+    return res.status(duplicate ? 409 : 400).json({
+      error: duplicate
+        ? "This email is already registered to an account. Please use a different email."
+        : error?.message || "Could not create the user",
+    });
+  }
   const { error: e2 } = await db.from("profiles").insert({
     id: data.user.id,
     full_name,
-    email,
+    email: normalizedEmail,
     role,
-    department_id: department_id || null,
+    department_id: role === "admin" ? null : department_id || null,
   });
   if (e2) {
     await db.auth.admin.deleteUser(data.user.id);
@@ -234,7 +276,7 @@ const NATURAL: Record<string, string[]> = {
   exam_periods: ["name", "start_date", "end_date"],
   sections: ["program_id", "year_level", "name"],
   subjects: ["program_id", "year_level", "semester", "code"],
-  programs: ["code"], departments: ["code"], rooms: ["name"],
+  programs: ["code"], departments: ["code"], rooms: ["building_id", "name"], buildings: ["code"], floors: ["building_id", "name"],
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -376,6 +418,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const bad = await checkAvailability(body, mine);
         if (bad) return res.status(400).json({ error: bad });
       }
+      if (table === "rooms" || table === "programs") { const bad = await checkPlacement(body); if (bad) return res.status(400).json({ error: bad }); }
       if (!(await inScope(me, table, body)))
         return res
           .status(403)
@@ -418,7 +461,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ error: "Not allowed" });
 
     if (req.method === "PATCH") {
-      if (table === "profiles") { delete body.email; delete body.id; }
+      if (table === "profiles") {
+        delete body.email; delete body.id;
+        delete body.role;                          // nobody can promote or demote through this API
+        if (id === me.id) delete body.status;       // cannot deactivate yourself
+        if (old.role === "admin") body.department_id = null;
+      }
+      if (table === "floors") delete body.building_id;
+      if (table === "rooms" || table === "programs") { const bad = await checkPlacement({ ...old, ...body }); if (bad) return res.status(400).json({ error: bad }); }
       if (table === "exam_periods") {
         delete body.status;
         delete body.dept_approvals;
@@ -450,8 +500,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .select()
         .single();
       if (error) throw error;
+      if (table === "floors" && body.name && body.name !== old.name) {
+        await db.from("rooms").update({ floor: body.name }).eq("building_id", old.building_id).eq("floor", old.name);
+        await db.from("programs").update({ floor: body.name }).eq("building_id", old.building_id).eq("floor", old.name);
+      }
       if (table === "schedules") await syncProctors([old.proctor_id, data.proctor_id]).catch(() => {});
-      else if (["exam_periods", "departments", "programs", "subjects", "sections", "rooms", "profiles"].includes(table)) await syncAllLinked().catch(() => {});
+      else if (["exam_periods", "departments", "buildings", "floors", "programs", "subjects", "sections", "rooms", "profiles"].includes(table)) await syncAllLinked().catch(() => {});
       if (table === "profiles") clearAuthCache(id);
       if (table === "profiles" && old.status === "pending" && body.status === "active" && old.email)
         await sendMail(old.email, "Your Accord account was approved",
@@ -463,23 +517,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === "DELETE") {
+      if (table === "floors") {
+        const [{ count: r }, { count: p }] = await Promise.all([
+          db.from("rooms").select("id", { count: "exact", head: true }).eq("building_id", old.building_id).eq("floor", old.name),
+          db.from("programs").select("id", { count: "exact", head: true }).eq("building_id", old.building_id).eq("floor", old.name),
+        ]);
+        if (r || p) return res.status(409).json({ error: `This floor is still used by ${r || 0} room(s) and ${p || 0} program(s)` });
+      }
       if (table === "availability" && mine && (await periodStarted(old.date)))
         return res.status(409).json({ error: LOCKED });
       if (table === "profiles") {
         if (id === me.id)
           return res.status(400).json({ error: "You cannot delete yourself" });
+        if (old.role === "admin" && me.role !== "admin")
+          return res.status(403).json({ error: "Only a Head Admin can remove a Head Admin" });
         const { error } = await db.auth.admin.deleteUser(id); // cascades to profiles
         if (error) throw error;
         clearAuthCache(id);
       } else {
-        if (["departments", "programs", "subjects", "sections", "rooms", "exam_periods"].includes(table))
+        if (["departments", "programs", "subjects", "sections", "rooms", "exam_periods", "buildings", "floors"].includes(table))
           await toTrash(me, table, old);
         const { error } = await db.from(table).delete().eq("id", id);
-        if (error) throw error;
+        if (error) {
+          if (error.code === "23503") return res.status(409).json({ error: table === "buildings" ? "Remove this building's floors, rooms and programs first" : "This record is still in use" });
+          throw error;
+        }
       }
       await log(me, "delete", table, { id });
       if (table === "schedules") await syncProctors([old.proctor_id]).catch(() => {});
-      else if (["exam_periods", "departments", "programs", "subjects", "sections", "rooms"].includes(table)) await syncAllLinked().catch(() => {});
+      else if (["exam_periods", "departments", "buildings", "floors", "programs", "subjects", "sections", "rooms"].includes(table)) await syncAllLinked().catch(() => {});
       return res.json({ ok: true });
     }
     return res.status(405).end();

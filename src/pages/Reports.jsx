@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, t5 } from "../lib/api";
+import { api, t5, roomShort } from "../lib/api";
 import { AreaChart, BarChart, Donut } from "../components/Charts";
 import { Help, Skeleton, useUi } from "../components/ui";
 import Icon from "../components/icons";
@@ -35,7 +35,8 @@ const CSV = [
   { label: "Section", get: (x) => x.section?.name },
   { label: "Subject code", get: (x) => x.subject?.code },
   { label: "Subject", get: (x) => x.subject?.title },
-  { label: "Room", get: (x) => x.room?.name },
+  { label: "Room", get: (x) => roomShort(x.room) },
+  { label: "Building", get: (x) => x.room?.building?.code },
   { label: "Floor", get: (x) => x.room?.floor },
   { label: "Proctor", get: (x) => x.proctor?.full_name || TBA },
 ];
@@ -82,7 +83,7 @@ export default function Reports() {
   const perProctor = count((x) => x.proctor?.full_name || TBA).filter(
     ([k]) => k !== TBA,
   );
-  const perRoom = count((x) => x.room?.name);
+  const perRoom = count((x) => roomShort(x.room));
   const perProgram = count((x) => x.program?.code);
   const tba = ok.filter((x) => !x.proctor_id).length;
   const rate = rows.length ? Math.round((ok.length / rows.length) * 100) : 0;

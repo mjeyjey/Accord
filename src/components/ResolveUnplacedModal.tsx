@@ -48,7 +48,7 @@ export default function ResolveUnplacedModal({ schedule, onClose, onDone }: { sc
         const fits = r.capacity >= (schedule.section?.student_count || 0);
         return <label key={r.id} className={`pick ${room === r.id ? 'on' : ''} ${fits ? '' : 'over'}`}>
           <input type="radio" name="resolve-room" checked={room === r.id} onChange={() => setRoom(r.id)} />
-          <span>{r.name} {room === r.id && <Badge tone="green">Selected</Badge>} {used.has(r.id) && <Badge tone="blue"><Icon name="door" size={12} /> Used by this section</Badge>}</span>
+          <span>{r.building?.code ? `${r.building.code} · ` : ''}{r.name} {room === r.id && <Badge tone="green">Selected</Badge>} {used.has(r.id) && <Badge tone="blue"><Icon name="door" size={12} /> Used by this section</Badge>}</span>
           <span className="muted">{floorLabel(r.floor)} · capacity {r.capacity}</span>
           {!fits && <Badge tone="amber"><Icon name="alert" size={12} /> Override: too small</Badge>}
         </label>;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, FLOORS, floorLabel } from "../lib/api";
+import { api, floorLabel } from "../lib/api";
 import { useMe } from "../lib/me";
 import CrudTable from "../components/CrudTable";
 import ImportCurriculum from "../components/ImportCurriculum";
@@ -14,17 +14,20 @@ import { Avatar, Badge, Modal } from "../components/ui";
 import DeptLogo from "../components/DeptLogo";
 import { todayIso } from "../lib/periods";
 import Icon from "../components/icons";
-const TAB_ICON = { "Departments": "home", "Programs and floors": "list", "Subjects": "edit", "Sections": "layers", "Rooms": "door", "Proctors": "users", "Department heads": "check", "Account requests": "bell" };
+const TAB_ICON = { "Departments": "home", "Buildings": "building", "Programs and floors": "list", "Subjects": "edit", "Sections": "layers", "Rooms": "door", "Proctors": "users", "Department heads": "check", "Head admins": "shield", "Account requests": "bell" };
 const ALL_TABS = [
   "Departments",
+  "Buildings",
   "Programs and floors",
   "Subjects",
   "Sections",
   "Rooms",
   "Proctors",
   "Department heads",
+  "Head admins",
   "Account requests",
 ];
+const NO_FILTER = ["Account requests", "Buildings", "Head admins"];
 const PROG_TABS = ["Programs and floors", "Subjects", "Sections"];
 const YEARS = [1, 2, 3, 4].map((y) => ({
   value: String(y),
@@ -43,6 +46,7 @@ export default function Config() {
   const tabs = admin
     ? ALL_TABS
     : [
+        "Buildings",
         "Programs and floors",
         "Subjects",
         "Sections",
@@ -63,6 +67,8 @@ export default function Config() {
   const showProg = PROG_TABS.includes(tab);
   const [deps, setDeps] = useState([]);
   const [progs, setProgs] = useState([]);
+  const [blds, setBlds] = useState([]);
+  const [flrs, setFlrs] = useState([]);
   const [availIds, setAvailIds] = useState(new Set());
   const [viewP, setViewP] = useState(null);
   const [subP, setSubP] = useState(null);
@@ -79,6 +85,8 @@ export default function Config() {
   useEffect(() => {
     api.list("departments").then(setDeps);
     api.list("programs").then(setProgs);
+    api.list("buildings").then(setBlds);
+    api.list("floors").then(setFlrs);
     api
       .list("availability")
       .then((a) => {
@@ -99,7 +107,10 @@ export default function Config() {
   const progOpts = [...myProgs]
     .sort((a, b) => cmp(a.code, b.code))
     .map((p) => ({ value: p.id, label: p.code }));
-  const floorOpts = FLOORS.map((f) => ({ value: f, label: floorLabel(f) }));
+  const bldOpts = [...blds].sort((a, b) => cmp(a.code, b.code)).map((b) => ({ value: b.id, label: `${b.code} - ${b.name}` }));
+  const floorsOf = (bid) => flrs.filter((f) => f.building_id === bid).sort((a, b) => a.level - b.level).map((f) => ({ value: f.name, label: floorLabel(f.name) }));
+  const floorNames = [...new Set(flrs.map((f) => f.name))].map((n) => ({ value: n, label: floorLabel(n) }));
+  const lvl = (r) => flrs.find((f) => f.building_id === r.building_id && f.name === r.floor)?.level ?? 0;
   const depOptsMine = admin
     ? depOpts
     : depOpts.filter((d) => d.value === me.department_id);
@@ -123,9 +134,10 @@ export default function Config() {
       filter={(r) =>
         r.role === role &&
         r.status !== "pending" &&
-        byDept(r) &&
+        (role === "admin" || byDept(r)) &&
         (role !== "proctor" || !procFilter || procStatus(r) === procFilter)
       }
+      canDelete={(r) => r.id !== me.id}
       sort={(a, b) => cmp(a.full_name, b.full_name)}
       cols={[
         {
@@ -137,16 +149,16 @@ export default function Config() {
               onClick={() => setProfileId(r.id)}
             >
               <Avatar name={r.full_name} src={r.avatar_url} />
-              {r.full_name}
+              {r.full_name} {r.id === me.id && <Badge tone="gray">You</Badge>}
             </div>
           ),
         },
         { key: "email", label: "Email" },
-        {
+        ...(role === "admin" ? [] : [{
           key: "department",
           label: "Department",
           render: (r) => r.department?.code || "-",
-        },
+        }]),
         ...(role === "proctor"
           ? [
               {
@@ -192,12 +204,12 @@ export default function Config() {
           required: true,
           createOnly: true,
         },
-        {
+        ...(role === "admin" ? [] : [{
           key: "department_id",
           label: "Department",
           type: "select",
           options: depOptsMine,
-        },
+        }]),
       ]}
     />
   );
@@ -215,7 +227,7 @@ export default function Config() {
           </button>
         ))}
       </TabScroller>
-      {tab !== "Account requests" &&
+      {!NO_FILTER.includes(tab) &&
         (admin || showProg || tab === "Proctors") && (
           <div className="bar">
             {admin && (
@@ -321,6 +333,25 @@ export default function Config() {
         />
       )}
 
+      {tab === "Buildings" && (
+        <>
+          <CrudTable key="buildings" table="buildings" title="Buildings" reloadKey={rk}
+            hint="Example: FCM2 (main college building) and EXTBldg. (extension building)."
+            sort={(a, b) => cmp(a.code, b.code)}
+            cols={[{ key: "code", label: "Code" }, { key: "name", label: "Name" }]}
+            fields={[{ key: "code", label: "Code", required: true }, { key: "name", label: "Name", required: true }]} />
+          <CrudTable key="floors" table="floors" title="Floors" reloadKey={rk}
+            hint="Rooms and programs can only use floors listed here. Order 1 = lowest; it decides which floors count as 'nearest'."
+            sort={(a, b) => cmp(a.building?.code, b.building?.code) || a.level - b.level}
+            cols={[{ key: "building", label: "Building", render: (r) => r.building?.code }, { key: "name", label: "Floor" }, { key: "level", label: "Order" }]}
+            fields={[
+              { key: "building_id", label: "Building", type: "select", options: bldOpts, createOnly: true },
+              { key: "name", label: "Floor name", required: true },
+              { key: "level", label: "Order (1 = lowest)", type: "number", required: true },
+            ]} />
+        </>
+      )}
+
       {tab === "Programs and floors" && (
         <>
           {(() => {
@@ -364,6 +395,7 @@ export default function Config() {
                 label: "Department",
                 render: (r) => r.department?.code,
               },
+              { key: "building", label: "Building", render: (r) => r.building?.code },
               {
                 key: "floor",
                 label: "Floor",
@@ -380,10 +412,17 @@ export default function Config() {
                 options: depOpts,
               },
               {
+                key: "building_id",
+                label: "Building",
+                type: "select",
+                options: bldOpts,
+                clears: ["floor"],
+              },
+              {
                 key: "floor",
                 label: "Floor",
                 type: "select",
-                options: floorOpts,
+                optionsFor: (v) => floorsOf(v.building_id),
               },
             ]}
           />
@@ -502,14 +541,12 @@ export default function Config() {
           title="Rooms"
           reloadKey={rk}
           filter={admin ? byDept : undefined}
-          filters={[{ key: "floor", label: "Floor", options: floorOpts, test: (r, v) => r.floor === v }]}
+          filters={[{ key: "building", label: "Building", options: bldOpts, test: (r, v) => r.building_id === v }, { key: "floor", label: "Floor", options: floorNames, test: (r, v) => r.floor === v }]}
           addExtra={<button className="ghost" onClick={() => setRoomImport(true)}>Import rooms</button>}
-          sort={(a, b) =>
-            FLOORS.indexOf(a.floor) - FLOORS.indexOf(b.floor) ||
-            cmp(a.name, b.name)
-          }
+          sort={(a, b) => cmp(a.building?.code, b.building?.code) || lvl(a) - lvl(b) || cmp(a.name, b.name)}
           cols={[
             { key: "name", label: "Room" },
+            { key: "building", label: "Building", render: (r) => r.building?.code },
             {
               key: "floor",
               label: "Floor",
@@ -525,10 +562,17 @@ export default function Config() {
           fields={[
             { key: "name", label: "Room name", required: true },
             {
+              key: "building_id",
+              label: "Building",
+              type: "select",
+              options: bldOpts,
+              clears: ["floor"],
+            },
+            {
               key: "floor",
               label: "Floor",
               type: "select",
-              options: floorOpts,
+              optionsFor: (v) => floorsOf(v.building_id),
             },
             {
               key: "capacity",
@@ -549,6 +593,7 @@ export default function Config() {
 
       {tab === "Proctors" && people("proctor", "Proctors")}
       {tab === "Department heads" && people("head", "Department heads")}
+      {tab === "Head admins" && admin && people("admin", "Head admins")}
       {tab === "Account requests" && (
         <AccountApprovals onChange={() => setRk((x) => x + 1)} />
       )}

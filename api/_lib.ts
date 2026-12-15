@@ -111,7 +111,7 @@ const TRASH_CHILDREN: Record<string, { table: string; fk: string }[]> = {
   sections: [{ table: 'schedules', fk: 'section_id' }],
   exam_periods: [{ table: 'schedules', fk: 'period_id' }],
 };
-const RESTORE_ORDER = ['departments', 'programs', 'exam_periods', 'rooms', 'subjects', 'sections', 'schedules'];
+const RESTORE_ORDER = ['departments', 'buildings', 'floors', 'programs', 'exam_periods', 'rooms', 'subjects', 'sections', 'schedules'];
 
 export async function toTrash(me: Me, table: string, row: any) {
   const rows: Record<string, Record<string, any>> = {};

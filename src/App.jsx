@@ -452,7 +452,7 @@ export default function App() {
                 <div>
                   <strong>{me.full_name}</strong>
                   <span>
-                    {me.role === "head" ? "department head" : me.role}
+                    {me.role === "head" ? "department head" : me.role === "admin" ? "head admin" : me.role}
                     {me.department && (
                       <i className="deptcode" title={me.department.name}>
                         {me.department.code}

@@ -7,9 +7,9 @@ import { geminiEnabled, generate } from "./_gemini.js";
 // this endpoint does not call an external AI service.
 type Link = { label: string; to: string };
 const MANAGERS: Role[] = ["admin", "head"];
-const ADMIN_TABS = ["Departments", "Programs and floors", "Subjects", "Sections", "Rooms", "Proctors", "Department heads", "Account requests"];
-const HEAD_TABS = ["Programs and floors", "Subjects", "Sections", "Rooms", "Proctors", "Account requests"];
-const SEL = "id,period_id,section_id,room_id,proctor_id,exam_date,start_time,end_time,status,reason,emergency,emergency_note,program:programs(code,department_id),section:sections(name,year_level,student_count),subject:subjects(code,title),room:rooms(name,floor,capacity),proctor:profiles(full_name)";
+const ADMIN_TABS = ["Departments", "Buildings", "Programs and floors", "Subjects", "Sections", "Rooms", "Proctors", "Department heads", "Head admins", "Account requests"];
+const HEAD_TABS = ["Buildings", "Programs and floors", "Subjects", "Sections", "Rooms", "Proctors", "Account requests"];
+const SEL = "id,period_id,section_id,room_id,proctor_id,exam_date,start_time,end_time,status,reason,emergency,emergency_note,program:programs(code,department_id),section:sections(name,year_level,student_count),subject:subjects(code,title),room:rooms(name,floor,capacity,building:buildings(code)),proctor:profiles(full_name)";
 const SLOTS_ALL = [...SLOTS.AM, ...SLOTS.PM];
 const pad = (n: number) => String(n).padStart(2, "0");
 const norm = (s: string) => s.toLowerCase().replace(/[’'`]/g, "").replace(/[^a-z0-9:/\- ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -118,7 +118,7 @@ function blocks(rows: any[]) {
     const f = g[0];
     return { period_id: f.period_id, section_id: f.section_id, date: f.exam_date, slots: g.map((r) => hhmm(r.start_time)),
       time: `${hhmm(f.start_time)}-${hhmm(g[g.length - 1].end_time)}`, section: `${f.program?.code} ${f.section?.year_level}${f.section?.name}`,
-      subjects: g.map((r) => r.subject?.code).join(", "), room: f.room?.name || null, proctor: f.proctor?.full_name || null,
+      subjects: g.map((r) => r.subject?.code).join(", "), room: f.room ? `${f.room.building?.code ? f.room.building.code + " " : ""}${f.room.name}` : null, proctor: f.proctor?.full_name || null,
       emergency: !!f.emergency, note: f.emergency_note || null, hours: g.length };
   }).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
@@ -130,11 +130,13 @@ const blockLine = (b: any, withProctor = true) =>
 const ALLR: Role[] = ["admin", "head", "proctor"];
 const READ_SPECS: Record<string, { select: string; roles: Role[]; order: [string, boolean] }> = {
   departments:   { select: "id,code,name", roles: ALLR, order: ["code", true] },
-  programs:      { select: "id,code,name,floor,department_id,department:departments(code)", roles: ALLR, order: ["code", true] },
+  programs:      { select: "id,code,name,floor,building_id,department_id,department:departments(code),building:buildings(code)", roles: ALLR, order: ["code", true] },
+  buildings:     { select: "id,code,name", roles: ALLR, order: ["code", true] },
+  floors:        { select: "id,building_id,name,level,building:buildings(code)", roles: ALLR, order: ["level", true] },
   profiles:      { select: "id,full_name,email,role,status,department_id,created_at,department:departments(code)", roles: MANAGERS, order: ["full_name", true] },
   subjects:      { select: "id,code,title,year_level,semester,program:programs(code,department_id)", roles: MANAGERS, order: ["code", true] },
   sections:      { select: "id,name,year_level,student_count,program:programs(code,department_id)", roles: MANAGERS, order: ["name", true] },
-  rooms:         { select: "id,name,floor,capacity,department_id,department:departments(code)", roles: ALLR, order: ["name", true] },
+  rooms:         { select: "id,name,floor,capacity,department_id,building_id,department:departments(code),building:buildings(code)", roles: ALLR, order: ["name", true] },
   availability:  { select: "id,proctor_id,date,start_time,end_time,proctor:profiles(full_name,department_id)", roles: ALLR, order: ["date", true] },
   exam_periods:  { select: "*", roles: ALLR, order: ["start_date", true] },
   schedules:     { select: SEL, roles: ALLR, order: ["exam_date", true] },
@@ -257,9 +259,9 @@ async function answer(me: Me, raw: string, links: Link[], prior?: string) {
 
   const [periods, programs, people, rooms] = await Promise.all([
     periodsFor(me),
-    fetchAll(() => { let x: any = db.from("programs").select("id,code,name,floor,department_id"); if (me.role === "head") x = x.eq("department_id", me.department_id); return x.order("id"); }),
+    fetchAll(() => { let x: any = db.from("programs").select("id,code,name,floor,building_id,department_id"); if (me.role === "head") x = x.eq("department_id", me.department_id); return x.order("id"); }),
     fetchAll(() => { let x: any = db.from("profiles").select("id,full_name,email,department_id,department:departments(code)").eq("role", "proctor"); if (me.role === "head") x = x.eq("department_id", me.department_id); return x.order("id"); }),
-    fetchAll(() => db.from("rooms").select("id,name,floor,capacity,department_id").order("id")),
+    fetchAll(() => db.from("rooms").select("id,name,floor,capacity,department_id,building_id,building:buildings(code)").order("id")),
   ]);
   const qs = new Set(q.split(" "));
   let period: any = null, person: any = null, program: any = null, room: any = null, year: number | null = null, secName: string | null = null;
@@ -280,7 +282,10 @@ async function answer(me: Me, raw: string, links: Link[], prior?: string) {
     break;
   }
   const visibleRooms = me.role === "head" ? rooms.filter((r) => !r.department_id || r.department_id === me.department_id) : rooms;
-  if (/\broom\b/.test(q)) room = visibleRooms.find((r) => qs.has(norm(r.name))) || null;
+  if (/\broom\b/.test(q)) {
+    const hits = visibleRooms.filter((r) => qs.has(norm(r.name)));
+    room = hits.find((r) => r.building && q.includes(norm(r.building.code))) || hits[0] || null;
+  }
   const scopedPeriodId = period?.id;
   const periodScope = scopedPeriodId ? ` in ${period.name}` : "";
 
@@ -333,7 +338,7 @@ async function answer(me: Me, raw: string, links: Link[], prior?: string) {
     const scoped = me.role === "head" ? rows.filter((r) => r.program?.department_id === me.department_id) : rows;
     link(me, links, "Open Rooms", "/config?tab=Rooms");
     const bs = blocks(scoped.filter((r) => !date || r.exam_date === date));
-    return `Room ${room.name}: ${floorLabel(room.floor)}, capacity ${room.capacity}.\n${bs.length ? `${date ? "Booked:" : "Upcoming use:"}\n${bullets(bs.map((b) => blockLine(b)))}` : date ? `Free all day on ${dateLabel(date)}.` : "No upcoming exams use this room."}`;
+    return `Room ${room.building?.code ? room.building.code + " " : ""}${room.name}: ${floorLabel(room.floor)}, capacity ${room.capacity}.\n${bs.length ? `${date ? "Booked:" : "Upcoming use:"}\n${bullets(bs.map((b) => blockLine(b)))}` : date ? `Free all day on ${dateLabel(date)}.` : "No upcoming exams use this room."}`;
   }
   if (program && /\b(subject|subjects|curriculum|course|courses)\b/.test(q)) {
     let x: any = db.from("subjects").select("year_level,semester,code,title").eq("program_id", program.id).order("year_level").order("semester").order("code");
@@ -362,7 +367,7 @@ async function answer(me: Me, raw: string, links: Link[], prior?: string) {
     const want = hours.length ? hours : SLOTS_ALL;
     const free = visible.filter((r) => want.every((h) => !used.get(r.id)?.has(h)));
     link(me, links, "Open Rooms", "/config?tab=Rooms");
-    return free.length ? `${plural(free.length, "room")} free on ${dateLabel(d)}${hours.length ? ` at ${ranges(hours)}` : " (all day)"}:\n${bullets(free.map((r) => `${r.name} · ${floorLabel(r.floor)} · capacity ${r.capacity}`))}` : `No room is free on ${dateLabel(d)}${hours.length ? ` at ${ranges(hours)}` : " (all day)"}.`;
+    return free.length ? `${plural(free.length, "room")} free on ${dateLabel(d)}${hours.length ? ` at ${ranges(hours)}` : " (all day)"}:\n${bullets(free.map((r) => `${r.building?.code ? r.building.code + " " : ""}${r.name} · ${floorLabel(r.floor)} · capacity ${r.capacity}`))}` : `No room is free on ${dateLabel(d)}${hours.length ? ` at ${ranges(hours)}` : " (all day)"}.`;
   }
   if (/\b(available|active|pending|count|how many|number of|total|overview|stats|statistics|status|periods?|placement rate|busiest|workload)\b/.test(q)) {
     const mine = (d: any) => me.role === "admin" || d === me.department_id;

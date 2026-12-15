@@ -1,4 +1,5 @@
 import { C, W, H, M, FOOT, SANS, SERIF, rr, wrap, makePdf, save, toBlob, loadLogo } from './exportSchedule';
+import { roomShort } from './api';
 import { makeZip } from './zip';
 
 type G = CanvasRenderingContext2D;
@@ -276,7 +277,7 @@ const SCHED_COLS: Col[] = [
   { label: 'Time', weight: 1.5, get: (x) => `${hm(x.start_time)}-${hm(x.end_time)}` },
   { label: 'Section', weight: 1.6, get: (x) => `${x.program?.code} ${x.section?.year_level}${x.section?.name}` },
   { label: 'Subject', weight: 4, get: (x) => `${x.subject?.code} - ${x.subject?.title}` },
-  { label: 'Room', weight: 1.2, get: (x) => x.room?.name || '' },
+  { label: 'Room', weight: 1.2, get: (x) => roomShort(x.room) },
   { label: 'Proctor', weight: 2, get: (x) => x.proctor?.full_name || 'To be announced' },
 ];
 const BAD_COLS: Col[] = [

@@ -4,6 +4,10 @@ export const SLOTS = {
   PM: ["12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"],
 };
 export const FLOORS = ["Ground", "1st", "2nd", "3rd", "4th", "5th"];
+export const floorLevel = (name, existing = []) => {
+  const i = FLOORS.indexOf(name);
+  return i >= 0 ? i + 1 : Math.max(0, ...existing) + 1;
+};
 export const MAX_PER_DAY = 5; // max exams one section can have in a single day
 // true = a section never leaves its own exam days (days_per_year). Hours that don't fit are reported as unplaced.
 export const STRICT_DAYS = true;
@@ -71,6 +75,7 @@ export function buildSchedule(inp) {
     proctors,
     availability,
     busy,
+    floors = [],
     blocked = new Map(),
     ignoreCapacity = false,
     spill = false,
@@ -113,11 +118,12 @@ export function buildSchedule(inp) {
   const deptIds = [...new Set(programs.map((p) => p.department_id))].sort();
   const progById = new Map(programs.map((p) => [p.id, p]));
   const deptFloors = new Map();
-  for (const p of programs) (deptFloors.get(p.department_id) || deptFloors.set(p.department_id, new Set()).get(p.department_id)).add(p.floor);
+  for (const p of programs) (deptFloors.get(p.department_id) || deptFloors.set(p.department_id, new Set()).get(p.department_id)).add(`${p.building_id}|${p.floor}`);
   const allowed = (r, prog) => ignoreCapacity || !STRICT_FLOORS ||
-    (!!deptFloors.get(prog.department_id)?.has(r.floor) && (!r.department_id || r.department_id === prog.department_id));
+    (!!deptFloors.get(prog.department_id)?.has(`${r.building_id}|${r.floor}`) && (!r.department_id || r.department_id === prog.department_id));
   const roomNum = (r) => parseInt(String(r.name).replace(/\D/g, ""), 10) || 0;
-  const floorIdx = (f) => FLOORS.indexOf(f);
+  const levels = new Map(floors.map((f) => [`${f.building_id}|${f.name}`, f.level]));
+  const floorIdx = (b, f) => levels.get(`${b}|${f}`) ?? FLOORS.indexOf(f) + 1;
   const free = (set, id, d, slots) =>
     slots.every((t) => !set.has(`${id}|${d}|${t}`));
 
@@ -178,12 +184,13 @@ export function buildSchedule(inp) {
         const dayRoom = secDayRoom.get(`${sec.id}|${d}`);
         const prev = secRoom.get(sec.id);
         const dept = prog.department_id;
-        const homeFloor = floorIdx(prog.floor);
+        const homeFloor = floorIdx(prog.building_id, prog.floor);
         const room = rooms
           .filter((r) => allowed(r, prog) && (!dayRoom || r.id === dayRoom) && (ignoreCapacity || r.capacity >= sec.student_count) && free(roomUsed, r.id, d, slots))
           .sort((a, b) =>
-            // 1) the program's own floor, then the nearest floors
-            Math.abs(floorIdx(a.floor) - homeFloor) - Math.abs(floorIdx(b.floor) - homeFloor) ||
+            // 0) the program's own building, then its nearest floors
+            Number(a.building_id !== prog.building_id) - Number(b.building_id !== prog.building_id) ||
+            Math.abs(floorIdx(a.building_id, a.floor) - homeFloor) - Math.abs(floorIdx(b.building_id, b.floor) - homeFloor) ||
             // 2) keep the section in the room it already uses
             Number(b.id === prev) - Number(a.id === prev) ||
             Number(b.department_id === dept) - Number(a.department_id === dept) ||

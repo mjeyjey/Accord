@@ -10,6 +10,7 @@ export interface Field {
   key: string; label: string;
   type?: 'text' | 'number' | 'select' | 'password' | 'date' | 'time' | 'email';
   options?: { value: string; label: string }[];
+  optionsFor?: (form: any) => { value: string; label: string }[]; clears?: string[];
   createOnly?: boolean; required?: boolean;
   min?: string; max?: string;
   check?: (v: any) => string | null;
@@ -19,7 +20,7 @@ export interface Col { key: string; label: string; render?: (r: any) => ReactNod
 interface Props {
   table: string; title: string; cols: Col[]; fields: Field[];
   defaults?: any; filter?: (r: any) => boolean; sort?: (a: any, b: any) => number;
-  allowAdd?: boolean; allowEdit?: boolean; allowDelete?: boolean;
+  allowAdd?: boolean; allowEdit?: boolean; allowDelete?: boolean; canDelete?: (r: any) => boolean;
   rowExtra?: (r: any, reload: () => void) => ReactNode;
   editExtra?: (r: any, reload: () => void) => ReactNode;
   addExtra?: ReactNode;
@@ -128,7 +129,7 @@ export default function CrudTable(p: Props) {
     if (n.has(id)) n.delete(id); else n.add(id);
     setSel(n);
   };
-  const bulkFields = p.fields.filter((x) => x.type === 'select' && !x.createOnly);
+  const bulkFields = p.fields.filter((x) => x.type === 'select' && !x.createOnly && !x.optionsFor && !x.clears);
 
   const openAdd = () => { setEdit(null); setBulk(null); setForm({}); setErrs({}); setFormErr(''); };
   const openEdit = (r: any) => {
@@ -230,13 +231,13 @@ export default function CrudTable(p: Props) {
       {x.type === 'select' ? (
         <select value={v[x.key] ?? ''} onChange={(e) => set(x.key, e.target.value)}>
           <option value="">Select</option>
-          {x.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {(x.optionsFor ? x.optionsFor(v) : x.options!).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : <input type={x.type || 'text'} min={x.min} max={x.max} value={v[x.key] ?? ''} onChange={(e) => set(x.key, e.target.value)} />}
     </FieldControl>
   );
-  const setAddVal = (k: string, v: any) => { setForm({ ...form, [k]: v }); if (errs[k]) setErrs({ ...errs, [k]: '' }); };
-  const setEditVal = (k: string, v: any) => { setEdit({ ...edit, [k]: v }); if (errs[k]) setErrs({ ...errs, [k]: '' }); };
+  const setAddVal = (k: string, v: any) => { const next = { ...form, [k]: v }; p.fields.find((f) => f.key === k)?.clears?.forEach((c) => (next[c] = '')); setForm(next); if (errs[k]) setErrs({ ...errs, [k]: '' }); };
+  const setEditVal = (k: string, v: any) => { const next = { ...edit, [k]: v }; p.fields.find((f) => f.key === k)?.clears?.forEach((c) => (next[c] = '')); setEdit(next); if (errs[k]) setErrs({ ...errs, [k]: '' }); };
   const addVisible = p.fields;
   const editVisible = p.fields.filter((x) => !x.createOnly);
   const canMenu = p.allowEdit !== false || p.allowDelete !== false;
@@ -301,7 +302,7 @@ export default function CrudTable(p: Props) {
           <div className="mfoot" onClick={() => setDetailId('')}>
             {p.rowExtra?.(detail, reload)}
             {p.allowEdit !== false && <button className="ghost sm" onClick={() => { setDetailId(''); openEdit(detail); }}>Edit</button>}
-            {p.allowDelete !== false && <button className="ghost red sm" onClick={() => del(detail)}>Delete</button>}
+            {p.allowDelete !== false && (p.canDelete?.(detail) ?? true) && <button className="ghost red sm" onClick={() => del(detail)}>Delete</button>}
           </div>}>
           {p.cols.map((c) => (
             <div className="drow" key={c.key}><small>{c.label}</small><div>{c.render ? c.render(detail) : String(detail[c.key] ?? '-')}</div></div>
@@ -353,7 +354,7 @@ export default function CrudTable(p: Props) {
               {p.cols.map((c) => <td key={c.key}>{c.render ? c.render(r) : String(r[c.key] ?? '')}</td>)}
               <td className="actions">{p.rowExtra?.(r, reload)}{canMenu && <RowMenu items={[
                 ...(p.allowEdit !== false ? [{ label: 'Edit', onClick: () => openEdit(r) }] : []),
-                ...(p.allowDelete !== false ? [{ label: 'Delete', danger: true, onClick: () => del(r) }] : []),
+                ...(p.allowDelete !== false && (p.canDelete?.(r) ?? true) ? [{ label: 'Delete', danger: true, onClick: () => del(r) }] : []),
               ]} />}</td>
             </tr>)}
             {!shown.length && <tr><td colSpan={p.cols.length + (selecting ? 2 : 1)} className="empty">Nothing here yet.</td></tr>}</tbody>

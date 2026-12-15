@@ -1,6 +1,28 @@
 -- Exam Scheduler schema. Run once in Supabase > SQL Editor.
 create extension if not exists "pgcrypto";
 
+create table buildings (
+  id uuid primary key default gen_random_uuid(),
+  code text unique not null,
+  name text not null
+);
+
+create table floors (
+  id uuid primary key default gen_random_uuid(),
+  building_id uuid not null references buildings(id) on delete restrict,
+  name text not null,
+  level int not null default 1 check (level >= 1),
+  unique (building_id, name)
+);
+
+insert into buildings (code, name) values
+  ('FCM2', 'Main College Building'), ('EXTBldg.', 'Extension Building');
+
+insert into floors (building_id, name, level)
+select b.id, f.name, f.level from buildings b
+join (values ('Ground',1),('1st',2),('2nd',3),('3rd',4),('4th',5),('5th',6)) as f(name, level)
+  on (b.code = 'FCM2' or f.level <= 4);
+
 create table departments (
   id uuid primary key default gen_random_uuid(),
   code text unique not null,
@@ -11,9 +33,10 @@ create table departments (
 create table programs (
   id uuid primary key default gen_random_uuid(),
   department_id uuid not null references departments(id) on delete cascade,
+  building_id uuid not null references buildings(id),
   code text unique not null,
   name text not null,
-  floor text not null default 'Ground' check (floor in ('Ground','1st','2nd','3rd','4th','5th'))
+  floor text not null default 'Ground'
 );
 
 create table profiles (
@@ -46,11 +69,14 @@ create table sections (
 
 create table rooms (
   id uuid primary key default gen_random_uuid(),
-  name text unique not null,
-  floor text not null check (floor in ('Ground','1st','2nd','3rd','4th','5th')),
+  building_id uuid not null references buildings(id),
+  name text not null,
+  floor text not null,
   capacity int not null check (capacity > 0),
-  department_id uuid references departments(id) on delete set null
+  department_id uuid references departments(id) on delete set null,
+  unique (building_id, name)
 );
+create index on rooms (building_id);
 
 create table availability (
   id uuid primary key default gen_random_uuid(),
@@ -136,6 +162,8 @@ create index bulletins_dept_idx on bulletins (department_id, created_at desc);
 
 -- All access goes through the Vercel API (service role). Block direct browser access.
 alter table departments enable row level security;
+alter table buildings enable row level security;
+alter table floors enable row level security;
 alter table programs enable row level security;
 alter table profiles enable row level security;
 alter table subjects enable row level security;
@@ -157,8 +185,8 @@ insert into departments (code, name) values
 ('BSAIS','Accounting Information Systems');
 
 -- Seed: programs
-insert into programs (department_id, code, name)
-select d.id, p.code, p.name from (values
+insert into programs (department_id, building_id, code, name)
+select d.id, b.id, p.code, p.name from (values
 ('EDUC','BSED-SOC','BSED Major in Social Studies'),
 ('EDUC','BSED-VAL','BSED Major in Values Education'),
 ('EDUC','BSED-FIL','BSED Major in Filipino'),
@@ -178,9 +206,13 @@ select d.id, p.code, p.name from (values
 ('BSCE','BSCE','BS Civil Engineering'),
 ('BSA','BSA','BS Accountancy'),
 ('BSAIS','BSAIS','BS Accounting Information Systems')
-) as p(dept, code, name) join departments d on d.code = p.dept;
+) as p(dept, code, name) join departments d on d.code = p.dept
+cross join buildings b where b.code = 'FCM2';
 
 update programs set floor = '3rd' where code in ('BSIS','BSCRIM');
 
 -- Seed: sample rooms (edit later in the app)
-insert into rooms (name, floor, capacity) values ('B01','Ground',55),('101','1st',50),('301','3rd',45);
+insert into rooms (building_id, name, floor, capacity)
+select b.id, r.name, r.floor, r.capacity from buildings b
+cross join (values ('B01','Ground',55),('101','1st',50),('301','3rd',45)) as r(name, floor, capacity)
+where b.code = 'FCM2';

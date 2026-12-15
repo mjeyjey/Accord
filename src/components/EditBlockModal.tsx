@@ -5,7 +5,7 @@ import ProctorPicker, { Candidate } from './ProctorPicker';
 import Icon from './icons';
 
 type Tab = 'proctor' | 'room' | 'swap' | 'move';
-interface RoomChoice { id: string; name: string; floor: string; capacity: number; fits: boolean; used?: boolean }
+interface RoomChoice { id: string; name: string; building?: string; floor: string; capacity: number; fits: boolean; used?: boolean }
 interface SwapChoice { with_id: string; label: string; room: string; fits: boolean; fitsMe: boolean; fitsThem: boolean }
 
 export default function EditBlockModal({ scheduleId, initialTab = 'proctor', onClose, onDone }: {
@@ -95,7 +95,7 @@ export default function EditBlockModal({ scheduleId, initialTab = 'proctor', onC
         {!rooms.length ? <p className="muted">No other room is free for those hours.</p> : <div className="plist room-options">
           {rooms.map((r, i) => <label key={r.id} className={`pick ${room === r.id ? 'on' : ''} ${r.fits ? '' : 'over'}`}>
             <input type="radio" name="room-choice" checked={room === r.id} onChange={() => setRoom(r.id)} />
-            <span>{r.name} {r.fits && i === 0 && <Badge tone="green">Best</Badge>} {r.used && <Badge tone="blue"><Icon name="door" size={12} /> Used by this section</Badge>}</span>
+            <span>{r.building && `${r.building} · `}{r.name} {r.fits && i === 0 && <Badge tone="green">Best</Badge>} {r.used && <Badge tone="blue"><Icon name="door" size={12} /> Used by this section</Badge>}</span>
             <span className="muted">{floorLabel(r.floor)} · capacity {r.capacity}</span>
             {!r.fits && <Badge tone="amber"><Icon name="alert" size={12} /> Override: too small</Badge>}
           </label>)}

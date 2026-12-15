@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, floorLabel, t5 } from "../lib/api";
+import { api, roomShort, roomWhere, t5 } from "../lib/api";
 import { Badge, TableSkeleton, useLock, useUi } from "../components/ui";
 import { groupBy, groupByPeriod, periodTitle, todayIso } from "../lib/periods";
 import { useHashScroll } from "../lib/useHashScroll";
@@ -15,7 +15,7 @@ const fmt = (d) =>
 function SectionCard({ days, history, onFlag, onRelease, disabled }) {
   const f = days[0][0];
   const sameRoom =
-    new Set(days.map((g) => g[0].room?.name || "")).size === 1 && !!f.room;
+    new Set(days.map((g) => roomShort(g[0].room))).size === 1 && !!f.room;
   const emerg = days.some((g) => g[0].emergency);
   return (
     <div className={`yearcard ${emerg ? "issue hot" : ""}`}>
@@ -33,7 +33,7 @@ function SectionCard({ days, history, onFlag, onRelease, disabled }) {
       </div>
       {sameRoom && (
         <div className="yc-meta">
-          Room {f.room.name} · {floorLabel(f.room.floor)} (all days)
+          {roomWhere(f.room)} (all days)
         </div>
       )}
       <ul className="daylist">
@@ -49,7 +49,7 @@ function SectionCard({ days, history, onFlag, onRelease, disabled }) {
                 </time>
                 {!sameRoom && a.room && (
                   <span className="muted">
-                    Room {a.room.name}, {floorLabel(a.room.floor)}
+                    {roomWhere(a.room)}
                   </span>
                 )}
               </div>
@@ -197,7 +197,7 @@ export default function MySchedule() {
                 </h3>
                 <p>
                   {fmt(f.exam_date)} · {t5(f.start_time)}-{t5(z.end_time)}
-                  {f.room ? ` · Room ${f.room.name}` : ""}
+                  {f.room ? ` · ${roomWhere(f.room)}` : ""}
                 </p>
                 <span className="countpill">
                   {daysAway === 0

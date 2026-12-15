@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { api, floorLabel, t5 } from "../lib/api";
+import { api, floorLabel, roomWhere, t5 } from "../lib/api";
 import { useMe } from "../lib/me";
 import {
   Badge,
@@ -337,6 +337,7 @@ export default function Periods() {
     { label: "Subject code", weight: 1, get: (r) => r.subject?.code || "" },
     { label: "Subject", weight: 1, get: (r) => r.subject?.title || "" },
     { label: "Room", weight: 1, get: (r) => r.room?.name || "" },
+    { label: "Building", weight: 1, get: (r) => r.room?.building?.code || "" },
     { label: "Floor", weight: 1, get: (r) => r.room?.floor || "" },
     {
       label: "Proctor",
@@ -507,7 +508,7 @@ export default function Periods() {
             <strong>{fmt(f.exam_date)}</strong>
             {f.room ? (
               <span className="muted">
-                Room {f.room.name} · {floorLabel(f.room.floor)}{" "}
+                {roomWhere(f.room)}{" "}
                 {tooSmall && <Badge tone="amber"><Icon name="alert" size={12} /> Override: room too small</Badge>}
               </span>
             ) : (

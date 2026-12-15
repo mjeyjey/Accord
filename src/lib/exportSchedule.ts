@@ -120,7 +120,7 @@ function build(rows: any[], meta: ExportMeta): Op[] {
     for (const b of bl) {
       b.sort((p, q) => hhmm(p.start_time).localeCompare(hhmm(q.start_time)));
       const room = b[0].room;
-      const roomText = room ? `Room ${room.name} · ${floorLabel(room.floor)}` : 'Room to be announced';
+      const roomText = room ? `Room ${room.name} · ${room.building?.code ? room.building.code + ', ' : ''}${floorLabel(room.floor)}` : 'Room to be announced';
       ops.push({
         h: 78, keepNext: true,
         draw: (g, y) => {

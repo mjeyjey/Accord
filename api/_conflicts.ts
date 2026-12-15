@@ -4,8 +4,9 @@ import { notify } from "./_notify.js";
 
 export interface Conflict { type: string; severity: "error" | "warning"; signature: string; message: string; period_id: string; schedule_ids: string[]; dept_ids: string[] }
 
-const SEL = "id,period_id,section_id,room_id,proctor_id,exam_date,start_time,subject:subjects(code),room:rooms(name,capacity),section:sections(name,year_level,student_count),program:programs(code,department_id),proctor:profiles(full_name)";
+const SEL = "id,period_id,section_id,room_id,proctor_id,exam_date,start_time,subject:subjects(code),room:rooms(name,capacity,building:buildings(code)),section:sections(name,year_level,student_count),program:programs(code,department_id),proctor:profiles(full_name)";
 const lbl = (r: any) => `${r.program?.code} ${r.section?.year_level}${r.section?.name}`;
+const rn = (r: any) => (r.room ? `${r.room.building?.code ? r.room.building.code + " " : ""}${r.room.name}` : "");
 const dayOf = (r: any) => new Date(`${r.exam_date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const uniq = (a: string[]) => [...new Set(a)];
 
@@ -30,7 +31,7 @@ async function findConflicts(): Promise<Conflict[]> {
   };
   const slot = (r: any) => `${r.exam_date}|${hhmm(r.start_time)}`;
   for (const [k, g] of group((r) => r.room_id && `${r.room_id}|${slot(r)}`))
-    if (new Set(g.map((r) => r.section_id)).size > 1) add("room", "error", k, `Room ${g[0].room?.name} is used by ${uniq(g.map(lbl)).join(" and ")} on ${dayOf(g[0])} at ${hhmm(g[0].start_time)}`, g);
+    if (new Set(g.map((r) => r.section_id)).size > 1) add("room", "error", k, `Room ${rn(g[0])} is used by ${uniq(g.map(lbl)).join(" and ")} on ${dayOf(g[0])} at ${hhmm(g[0].start_time)}`, g);
   for (const [k, g] of group((r) => r.proctor_id && `${r.proctor_id}|${slot(r)}`))
     if (g.length > 1) add("proctor", "error", k, `${g[0].proctor?.full_name} has two exams at ${hhmm(g[0].start_time)} on ${dayOf(g[0])}`, g);
   for (const [k, g] of group((r) => `${r.section_id}|${slot(r)}`))
@@ -53,7 +54,7 @@ async function findConflicts(): Promise<Conflict[]> {
   for (const [k, g] of group((r) => { const p = pm.get(r.period_id); return r.exam_date < p.start_date || r.exam_date > p.end_date ? `${r.period_id}|${r.section_id}|${r.exam_date}` : null; }))
     add("outside", "error", k, `${lbl(g[0])} has an exam on ${dayOf(g[0])}, outside the exam period`, g);
   for (const [k, g] of group((r) => r.room && r.room.capacity < (r.section?.student_count || 0) ? `${r.room_id}|${r.section_id}|${r.exam_date}` : null))
-    add("capacity", "warning", k, `${lbl(g[0])} (${g[0].section?.student_count} students) is in room ${g[0].room?.name}, which holds ${g[0].room?.capacity}`, g);
+    add("capacity", "warning", k, `${lbl(g[0])} (${g[0].section?.student_count} students) is in room ${rn(g[0])}, which holds ${g[0].room?.capacity}`, g);
   return out;
 }
 

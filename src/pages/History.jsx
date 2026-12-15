@@ -36,6 +36,8 @@ const ACTIONS = {
 const ENTITY = {
   profiles: "user account",
   departments: "department",
+  buildings: "building",
+  floors: "floor",
   programs: "program",
   subjects: "subject",
   sections: "section",

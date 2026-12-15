@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { Badge, initials, Modal, TableSkeleton, useUi } from "./ui";
 const ROLE = {
-  admin: "Administrator",
+  admin: "Head Admin",
   head: "Department head",
   proctor: "Proctor",
 };

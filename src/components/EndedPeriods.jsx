@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, t5 } from "../lib/api";
+import { api, t5, roomShort } from "../lib/api";
 import { useMe } from "../lib/me";
 import { Badge, TableSkeleton, useLock, useUi } from "./ui";
 import Pager, { slicePage } from "./Pager";
@@ -23,7 +23,7 @@ const COLS = [
     weight: 4,
     get: (x) => `${x.subject?.code} - ${x.subject?.title}`,
   },
-  { label: "Room", weight: 1.2, get: (x) => x.room?.name || "" },
+  { label: "Room", weight: 1.2, get: (x) => roomShort(x.room) },
   {
     label: "Proctor",
     weight: 2,

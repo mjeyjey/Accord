@@ -98,7 +98,7 @@ async function desiredEvents(user: any): Promise<Desired[]> {
       start: { date: p.start_date }, end: { date: nextDay(p.end_date) }, status: p.status === "approved" ? "confirmed" : "tentative",
     } }));
   }
-  const rows = await fetchAll(() => db.from("schedules").select("id,period_id,section_id,subject_id,room_id,exam_date,start_time,end_time,section:sections(name,year_level),subject:subjects(code,title),room:rooms(name,floor),program:programs(code),period:exam_periods(name,status)")
+  const rows = await fetchAll(() => db.from("schedules").select("id,period_id,section_id,subject_id,room_id,exam_date,start_time,end_time,section:sections(name,year_level),subject:subjects(code,title),room:rooms(name,floor,building:buildings(code,name)),program:programs(code),period:exam_periods(name,status)")
     .eq("proctor_id", user.id).eq("status", "scheduled").gte("exam_date", today).order("exam_date").order("start_time").order("id"));
   const groups = new Map<string, any[][]>();
   for (const r of rows) {
@@ -120,7 +120,7 @@ async function desiredEvents(user: any): Promise<Desired[]> {
     return { key, examDate: f.exam_date, body: {
       summary: `Accord: ${section} exam duty${approved ? "" : " (Pending approval)"}`,
       description: [f.period?.name, `Section: ${section}`, ...g.map((r) => `${time(r.start_time)}-${time(r.end_time)} ${r.subject?.code || ""} ${r.subject?.title || ""}`)].join("\n"),
-      location: f.room ? `${f.room.name}, ${f.room.floor} Floor, La Concepcion College` : "Room TBA",
+      location: f.room ? `${f.room.building?.code ? f.room.building.code + ", " : ""}Room ${f.room.name}, ${f.room.floor} Floor, La Concepcion College` : "Room TBA",
       start: dateTime(f.exam_date, f.start_time), end: dateTime(f.exam_date, last.end_time), status: approved ? "confirmed" : "tentative",
       reminders: { useDefault: true },
     } };

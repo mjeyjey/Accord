@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, floorLabel, t5 } from '../lib/api';
+import { api, roomShort, roomWhere, t5 } from '../lib/api';
 import { Badge, Modal, TableSkeleton, useUi } from './ui';
 
 const fmt = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -14,7 +14,7 @@ export default function ProctorSchedule({ proctor, onClose }: { proctor: any; on
   }, [proctor.id]);
 
   const groups: Record<string, any[]> = {};
-  (data?.schedule || []).forEach((r) => { (groups[`${r.exam_date}|${r.section_id}|${r.room?.name}`] ||= []).push(r); });
+  (data?.schedule || []).forEach((r) => { (groups[`${r.exam_date}|${r.section_id}|${roomShort(r.room)}`] ||= []).push(r); });
   const list = Object.values(groups);
 
   const days: Record<string, string[]> = {};
@@ -47,7 +47,7 @@ export default function ProctorSchedule({ proctor, onClose }: { proctor: any; on
                     <td>{fmt(f.exam_date)}</td><td>{t5(f.start_time)}-{t5(last.end_time)}</td>
                     <td>{f.program?.code} {f.section?.year_level}{f.section?.name}</td>
                     <td>{g.map((r) => r.subject?.code).join(', ')}</td>
-                    <td>{f.room?.name}{f.room ? `, ${floorLabel(f.room.floor)}` : ''}</td>
+                    <td>{f.room ? roomWhere(f.room) : ''}</td>
                     <td>{f.period?.name} {f.emergency && <Badge tone="red">Emergency</Badge>}</td>
                   </tr>
                 );

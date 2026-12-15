@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, t5, FLOORS, floorLabel } from "../lib/api";
+import { api, t5, floorLabel, roomShort } from "../lib/api";
 import { Avatar, Badge, Help, Modal, Skeleton, TableSkeleton } from "../components/ui";
 import MRow from "../components/MRow";
 import { useMobile } from "../lib/useMobile";
@@ -162,14 +162,14 @@ export default function Overview({ conflicts = 0 }) {
     (s) =>
       (!fprog || s.program?.code === fprog) &&
       (!fyear || String(s.section?.year_level) === fyear) &&
-      (!ffloor || s.room?.floor === ffloor) &&
+      (!ffloor || `${s.room?.building?.code || ""}|${s.room?.floor}` === ffloor) &&
       (!needle ||
-        `${s.program?.code} ${s.section?.year_level}${s.section?.name} ${s.subject?.code} ${s.subject?.title} ${s.room?.name} ${s.proctor?.full_name} ${s.exam_date}`
+        `${s.program?.code} ${s.section?.year_level}${s.section?.name} ${s.subject?.code} ${s.subject?.title} ${roomShort(s.room) || "TBA"} ${s.proctor?.full_name} ${s.exam_date}`
           .toLowerCase().includes(needle)),
   );
   const progList = [...new Set(ok.map((s) => s.program?.code).filter(Boolean))].sort();
   const yearList = [...new Set(ok.map((s) => s.section?.year_level).filter(Boolean))].sort();
-  const floorList = FLOORS.filter((f) => ok.some((s) => s.room?.floor === f));
+  const floorList = [...new Set(ok.map((s) => s.room ? `${s.room.building?.code || ""}|${s.room.floor}` : "").filter(Boolean))].sort();
   const calByDate = {};
   okF.forEach((s) => {
     if (s.exam_date) calByDate[s.exam_date] = (calByDate[s.exam_date] || 0) + 1;
@@ -328,7 +328,7 @@ export default function Overview({ conflicts = 0 }) {
                     </label>
                     <label>Floor
                       <select value={ffloor} onChange={(e) => setFfloor(e.target.value)}>
-                        <option value="">All</option>{floorList.map((f) => <option key={f} value={f}>{floorLabel(f)}</option>)}
+                        <option value="">All</option>{floorList.map((f) => { const [b, fl] = f.split("|"); return <option key={f} value={f}>{b ? `${b} · ` : ""}{floorLabel(fl)}</option>; })}
                       </select>
                     </label>
                     {nF > 0 && <button className="ghost sm" onClick={() => { setFprog(""); setFyear(""); setFfloor(""); }}>Clear filters</button>}
@@ -369,7 +369,7 @@ export default function Overview({ conflicts = 0 }) {
                           {s.section?.name}
                         </td>
                         <td>{s.subject?.code}</td>
-                        <td>{s.room?.name || "TBA"}</td>
+                        <td>{roomShort(s.room) || "TBA"}</td>
                         <td>{s.proctor?.full_name || "To be announced"}</td>
                       </tr>
                     ))}
@@ -424,7 +424,7 @@ export default function Overview({ conflicts = 0 }) {
                           {s.section?.name}
                         </td>
                         <td>{s.subject?.code}</td>
-                        <td>{s.room?.name || "TBA"}</td>
+                        <td>{roomShort(s.room) || "TBA"}</td>
                         <td>{s.proctor?.full_name || "To be announced"}</td>
                       </tr>
                     ))}
@@ -655,7 +655,7 @@ export default function Overview({ conflicts = 0 }) {
             ["Time", `${t5(det.s.start_time)}-${t5(det.s.end_time)}`],
             ["Section", `${det.s.program?.code} ${det.s.section?.year_level}${det.s.section?.name}`],
             ["Subject", `${det.s.subject?.code} ${det.s.subject?.title || ""}`],
-            ["Room", det.s.room?.name || "TBA"], ["Proctor", det.s.proctor?.full_name || "To be announced"],
+            ["Room", roomShort(det.s.room) || "TBA"], ["Proctor", det.s.proctor?.full_name || "To be announced"],
           ] : [
             ["Name", det.p.name], ["Department", det.p.dept],
             ["Dates", !det.p.first ? "-" : det.p.first === det.p.last ? short(det.p.first) : `${short(det.p.first)} - ${short(det.p.last)}`],

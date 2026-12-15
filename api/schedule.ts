@@ -6,7 +6,7 @@ import { syncProctors, syncAllLinked } from "./_gcal.js";
 import {
   buildSchedule,
   examDates,
-  FLOORS,
+  floorLevel,
   groupAvail,
   endOf,
   hhmm,
@@ -111,7 +111,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             db
               .from("schedules")
               .select(
-                "id,section_id,room_id,period_id,exam_date,start_time,end_time,section:sections(name,year_level),subject:subjects(code),room:rooms(name,floor),program:programs(code,department_id,department:departments(code,name,logo_url))",
+                "id,section_id,room_id,period_id,exam_date,start_time,end_time,section:sections(name,year_level),subject:subjects(code),room:rooms(name,floor,building:buildings(code)),program:programs(code,department_id,department:departments(code,name,logo_url))",
               )
               .eq("status", "scheduled")
               .is("proctor_id", null)
@@ -168,7 +168,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               end: hhmm(last.end_time),
               section: `${f.program?.code} ${f.section?.year_level}${f.section?.name}`,
               subjects: g.map((r) => r.subject?.code).join(", "),
-              room: f.room ? `${f.room.name}, ${f.room.floor}` : "",
+              room: f.room ? `${f.room.building?.code ? f.room.building.code + " · " : ""}${f.room.name}, ${f.room.floor}` : "",
               can_accept: !reason,
               reason,
               cutoff_hours: hours,
@@ -243,6 +243,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (me.role === "proctor" && (action === "proctor_subjects" || action === "set_proctor_subjects")) b.proctor_id = me.id;
+    else if (me.role === "head" && !b.proctor_id && (action === "proctor_subjects" || action === "set_proctor_subjects")) b.proctor_id = me.id; // a head's own subjects
     else if (me.role === "proctor" && action !== "subject_catalog")
       return res.status(403).json({ error: "Not allowed" });
 
@@ -306,7 +307,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === "backup") {
       if (me.role !== "admin") return res.status(403).json({ error: "Only an admin can download a backup" });
-      const names = ["departments", "programs", "profiles", "subjects", "sections", "rooms", "availability", "exam_periods", "schedules", "audit_log", "trash", "bulletins"];
+      const names = ["departments", "buildings", "floors", "programs", "profiles", "subjects", "sections", "rooms", "availability", "exam_periods", "schedules", "audit_log", "trash", "bulletins"];
       const tables: Record<string, any[]> = {};
       for (const t of names) tables[t] = await fetchAll(() => db.from(t).select("*").order("id"));
       await log(me, "backup", "backup", { tables: names.length });
@@ -346,7 +347,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(403).json({ error: "Outside your department" });
       const rows = await fetchAll(() =>
         db.from("schedules")
-          .select("id,section_id,exam_date,start_time,end_time,emergency,room:rooms(name,floor),section:sections(name,year_level),subject:subjects(code,title),program:programs(code),period:exam_periods(name)")
+          .select("id,section_id,exam_date,start_time,end_time,emergency,room:rooms(name,floor,building:buildings(code)),section:sections(name,year_level),subject:subjects(code,title),program:programs(code),period:exam_periods(name)")
           .eq("proctor_id", p.id).eq("status", "scheduled")
           .order("exam_date").order("start_time").order("id"),
       );
@@ -359,25 +360,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // ---- Import rooms (from a spreadsheet parsed in the browser)
     if (action === "import_rooms") {
-      const FL = ["Ground", "1st", "2nd", "3rd", "4th", "5th"];
+      const [buildings, floors, existing] = await Promise.all([
+        fetchAll(() => db.from("buildings").select("id,code,name").order("id")),
+        fetchAll(() => db.from("floors").select("building_id,name,level").order("id")),
+        fetchAll(() => db.from("rooms").select("building_id,name").order("id")),
+      ]);
+      const n = (v: any) => String(v ?? "").trim().toLowerCase();
+      const byText = new Map<string, any>();
+      buildings.forEach((x: any) => { byText.set(n(x.code), x); byText.set(n(x.name), x); });
+      const fallback = buildings.find((x: any) => x.id === b.building_id);
       const seen = new Map<string, any>();
       for (const r of b.rooms || []) {
-        const name = String(r.name || "").trim();
-        const capacity = Math.floor(Number(r.capacity));
-        const floor = FL.includes(r.floor) ? r.floor : "Ground";
-        if (!name || !(capacity > 0)) continue;
-        seen.set(name, { name, floor, capacity, department_id: null });
+        const name = String(r.name || "").trim(), capacity = Math.floor(Number(r.capacity));
+        const bld = byText.get(n(r.building)) || fallback;
+        if (!name || !(capacity > 0) || !bld) continue;
+        seen.set(`${bld.id}|${name}`, { name, capacity, floor: String(r.floor || "Ground").trim(), building_id: bld.id, department_id: null });
       }
       const list = [...seen.values()];
-      if (!list.length)
-        return res.status(400).json({ error: "No valid rooms to import (need Room and Capacity)" });
-      const existing = await fetchAll(() => db.from("rooms").select("name").order("id"));
-      const known = new Set(existing.map((x: any) => x.name));
+      if (!list.length) return res.status(400).json({ error: "No valid rooms to import (need Room, Capacity and a building)" });
+      // create floors that do not exist yet
+      const have = new Set(floors.map((f: any) => `${f.building_id}|${f.name}`));
+      const need = new Map<string, any>();
+      for (const r of list) {
+        const k = `${r.building_id}|${r.floor}`;
+        if (!have.has(k) && !need.has(k))
+          need.set(k, { building_id: r.building_id, name: r.floor, level: floorLevel(r.floor, floors.filter((f: any) => f.building_id === r.building_id).map((f: any) => f.level)) });
+      }
+      if (need.size) { const { error } = await db.from("floors").insert([...need.values()]); if (error) throw error; }
+      const known = new Set(existing.map((x: any) => `${x.building_id}|${x.name}`));
       for (let i = 0; i < list.length; i += 200) {
-        const { error } = await db.from("rooms").upsert(list.slice(i, i + 200), { onConflict: "name" });
+        const { error } = await db.from("rooms").upsert(list.slice(i, i + 200), { onConflict: "building_id,name" });
         if (error) throw error;
       }
-      const added = list.filter((x) => !known.has(x.name)).length;
+      const added = list.filter((x) => !known.has(`${x.building_id}|${x.name}`)).length;
       await log(me, "import rooms", "rooms", { added, updated: list.length - added });
       return res.json({ added, updated: list.length - added });
     }
@@ -458,7 +473,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
       const pids = programs.map((p) => p.id);
 
-      const [sections, subjects, rooms, proctors, availability, busy] =
+      const [sections, subjects, rooms, proctors, availability, busy, floors] =
         await Promise.all([
           fetchAll(() =>
             db.from("sections").select("*").in("program_id", pids).order("id"),
@@ -498,6 +513,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               .not("program_id", "in", `(${pids.join(",")})`)
               .order("id"),
           ),
+          fetchAll(() => db.from("floors").select("building_id,name,level").order("id")),
         ]);
 
       const ps = await fetchAll(() => db.from("proctor_subjects").select("proctor_id,subject_code").order("proctor_id").order("subject_code"));
@@ -533,6 +549,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         availability,
         busy,
         blocked,
+        floors,
       });
       const cnt = (f: (r: any) => boolean) => new Set(rows.filter(f).map((r: any) => r.section_id)).size;
       const secOk = cnt((r: any) => r.status === "scheduled"), secBad = cnt((r: any) => r.status === "unscheduled"), secTba = cnt((r: any) => r.status === "scheduled" && !r.proctor_id);
@@ -571,7 +588,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === "resolve_unplaced") {
       const { data: target } = await db.from("schedules")
-        .select("*, program:programs(id,department_id,floor)").eq("id", b.schedule_id).single();
+        .select("*, program:programs(id,department_id,floor,building_id)").eq("id", b.schedule_id).single();
       if (!target || target.status !== "unscheduled")
         return res.status(404).json({ error: "Unscheduled exam not found" });
       if (me.role === "head" && target.program?.department_id !== me.department_id)
@@ -613,7 +630,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (["reassign", "candidates", "room_options", "set_room", "swap_room", "reschedule"].includes(action)) {
       const { data: s } = await db
         .from("schedules")
-        .select("*, program:programs(department_id,floor)")
+        .select("*, program:programs(department_id,floor,building_id)")
         .eq("id", b.schedule_id)
         .single();
       if (!s) return res.status(404).json({ error: "Schedule not found" });
@@ -765,20 +782,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.json({ ok: true, released });
       }
 
-      const [{ data: sec }, { data: rooms }, day] = await Promise.all([
+      const [{ data: sec }, { data: rooms }, day, { data: fls }] = await Promise.all([
         db.from("sections").select("student_count").eq("id", s.section_id).single(),
-        db.from("rooms").select("*"),
+        db.from("rooms").select("*, building:buildings(code)"),
         fetchAll(() => db.from("schedules")
           .select("id,room_id,section_id,start_time,section:sections(name,year_level,student_count),program:programs(code)")
           .eq("exam_date", s.exam_date).eq("status", "scheduled").order("id")),
+        db.from("floors").select("building_id,name,level"),
       ]);
       if (!sec) return res.status(404).json({ error: "Section not found" });
       const slot = (o: any) => hhmm(o.start_time);
       const mine = day.filter((o: any) => o.section_id === s.section_id);
       const mySlots = mine.map(slot), myIds = mine.map((o: any) => o.id);
       const R = (id: string) => (rooms || []).find((r: any) => r.id === id);
-      const fl = (f: string) => FLOORS.indexOf(f);
-      const pf = fl(s.program?.floor || "Ground");
+      const lv = new Map<string, number>((fls || []).map((f: any) => [`${f.building_id}|${f.name}`, f.level]));
+      const fl = (b: string, f: string) => lv.get(`${b}|${f}`) ?? 0;
+      const pb = s.program?.building_id, pf = fl(pb, s.program?.floor || "Ground");
+      const roomLabel = (r: any) => (r ? `${r.building?.code ? r.building.code + " " : ""}${r.name}` : "Unknown room");
       const busyFor = (rid: string, skip: string[], times = mySlots) =>
         day.some((o: any) => o.room_id === rid && !skip.includes(o.section_id) && times.includes(slot(o)));
       const tooSmall = (message: string) => res.status(409).json({ code: "capacity", error: message });
@@ -787,10 +807,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const secRooms = new Set((await fetchAll(() => db.from("schedules").select("room_id")
           .eq("period_id", s.period_id).eq("section_id", s.section_id).eq("status", "scheduled").not("room_id", "is", null).order("id"))).map((r: any) => r.room_id));
         const free = (rooms || []).filter((r: any) => r.id !== s.room_id && !busyFor(r.id, [s.section_id]))
-          .map((r: any) => ({ id: r.id, name: r.name, floor: r.floor, capacity: r.capacity, fits: r.capacity >= sec.student_count, used: secRooms.has(r.id) }))
+          .map((r: any) => ({ id: r.id, name: r.name, building: r.building?.code || "", floor: r.floor, capacity: r.capacity,
+            fits: r.capacity >= sec.student_count, used: secRooms.has(r.id), same: r.building_id === pb, lvl: fl(r.building_id, r.floor) }))
           .sort((a: any, b: any) => Number(b.fits) - Number(a.fits)
             || Number(b.used) - Number(a.used)
-            || Math.abs(fl(a.floor) - pf) - Math.abs(fl(b.floor) - pf)
+            || Number(b.same) - Number(a.same) || Math.abs(a.lvl - pf) - Math.abs(b.lvl - pf)
             || (a.fits ? a.capacity - b.capacity : b.capacity - a.capacity));
         const grouped = new Map<string, any[]>();
         day.filter((o: any) => o.section_id !== s.section_id && o.room_id)
@@ -804,7 +825,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const fitsMe = !!theirs && theirs.capacity >= sec.student_count;
           const fitsThem = !!ours && ours.capacity >= g[0].section.student_count;
           return { with_id: g[0].id, label: `${g[0].program?.code} ${g[0].section?.year_level}${g[0].section?.name}`,
-            room: theirs?.name || "Unknown room", fits: fitsMe && fitsThem, fitsMe, fitsThem };
+            room: roomLabel(theirs), fits: fitsMe && fitsThem, fitsMe, fitsThem };
         }).sort((a, b) => Number(b.fits) - Number(a.fits));
         return res.json({ rooms: free, swaps });
       }
@@ -817,7 +838,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return tooSmall(`Room ${room.name} holds ${room.capacity} but the section has ${sec.student_count} students`);
         const { error } = await db.from("schedules").update({ room_id: room.id }).in("id", myIds);
         if (error) throw error;
-        await log(me, "change room", "schedules", { section_id: s.section_id, date: s.exam_date, room: room.name, override: !!b.override });
+        await log(me, "change room", "schedules", { section_id: s.section_id, date: s.exam_date, room: roomLabel(room), override: !!b.override });
         await afterChange([s.proctor_id]);
         return res.json({ ok: true });
       }

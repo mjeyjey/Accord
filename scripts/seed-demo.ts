@@ -48,8 +48,10 @@ async function main() {
 
   // 3. Rooms: 6 per floor
   const CAP = [55, 50, 45, 60, 40, 35];
-  const rooms = FLOORS.flatMap((f, fi) => CAP.map((cap, i) => ({ name: fi === 0 ? `B0${i + 1}` : `${fi}0${i + 1}`, floor: f, capacity: cap })));
-  ok(await db.from('rooms').upsert(rooms, { onConflict: 'name' }), 'rooms');
+  const { data: fcm } = await db.from('buildings').select('id').eq('code', 'FCM2').single();
+  if (!fcm) throw new Error('FCM2 building not found. Run the Buildings/Floors SQL first.');
+  const rooms = FLOORS.flatMap((f, fi) => CAP.map((cap, i) => ({ name: fi === 0 ? `B0${i + 1}` : `${fi}0${i + 1}`, floor: f, capacity: cap }))).map((r) => ({ ...r, building_id: fcm.id }));
+  ok(await db.from('rooms').upsert(rooms, { onConflict: 'building_id,name' }), 'rooms');
   console.log(`Rooms: ${rooms.length}`);
 
   // 4. Sections A-D for every program and year level (22-48 students each)
