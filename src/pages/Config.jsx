@@ -17,11 +17,11 @@ import Icon from "../components/icons";
 const TAB_ICON = { "Departments": "home", "Buildings": "building", "Programs and floors": "list", "Subjects": "edit", "Sections": "layers", "Rooms": "door", "Proctors": "users", "Department heads": "check", "Head admins": "shield", "Account requests": "bell" };
 const ALL_TABS = [
   "Departments",
-  "Buildings",
   "Programs and floors",
   "Subjects",
   "Sections",
   "Rooms",
+  "Buildings",
   "Proctors",
   "Department heads",
   "Head admins",
@@ -46,11 +46,11 @@ export default function Config() {
   const tabs = admin
     ? ALL_TABS
     : [
-        "Buildings",
         "Programs and floors",
         "Subjects",
         "Sections",
         "Rooms",
+        "Buildings",
         "Proctors",
         "Account requests",
       ];
