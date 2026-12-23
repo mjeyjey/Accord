@@ -253,3 +253,5 @@ export async function disconnectCalendar(userId: string, keepEvents = false) {
   const { error: e } = await db.from("calendar_links").delete().eq("user_id", userId);
   if (e) throw e;
 }
+
+

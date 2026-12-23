@@ -20,6 +20,7 @@ The system supports three user roles — **Admin**, **Department Head**, and **P
 
 ### Scheduling Engine
 - Constraint-based schedule generation (room capacity, proctor availability, section conflicts, max exams per day)
+- Multi-building and configurable floor management (programs and rooms assigned to buildings and ordered floors)
 - Draft → Generated → Approved → Ended period lifecycle with admin approval workflow
 - Emergency flagging by proctors with replacement proctor discovery
 - Room swap, room reassignment, and exam rescheduling
@@ -73,7 +74,7 @@ The system supports three user roles — **Admin**, **Department Head**, and **P
 
 | Role | Access |
 |------|--------|
-| **Admin** | Full system access — manage all departments, programs, subjects, sections, rooms, users. Generate, approve, and end exam periods. View all schedules, reports, audit logs. Post bulletins. Access JSON backup. |
+| **Admin** | Full system access — manage all departments, buildings, floors, programs, subjects, sections, rooms, users. Generate, approve, and end exam periods. View all schedules, reports, audit logs. Post bulletins. Access JSON backup. |
 | **Department Head** | Scoped to their department — manage proctors, subjects, and sections within their department. Submit and review availability. View department schedules and reports. Post department bulletins. |
 | **Proctor** | Submit availability for active periods. View personal schedule. Accept or decline exam assignments. Flag emergencies. Chat with other users. |
 
@@ -114,12 +115,14 @@ The database schema is defined in `supabase/schema.sql` with additional migratio
 
 | Table | Purpose |
 |-------|---------|
+| `buildings` | Campus buildings (code, name) |
+| `floors` | Configurable floor levels per building, ordered by level |
 | `departments` | Academic departments (code, name, logo URL) |
-| `programs` | Degree programs linked to departments |
+| `programs` | Degree programs linked to departments, buildings, and floors |
 | `profiles` | User accounts (name, role, department, status, avatar, tour state) |
 | `subjects` | Course subjects with units and curriculum year |
 | `sections` | Student sections linked to programs |
-| `rooms` | Exam rooms with capacity and optional department assignment |
+| `rooms` | Exam rooms with capacity, building/floor assignment, and optional department assignment |
 | `availability` | Proctor availability per exam period with day/time preferences |
 | `exam_periods` | Exam period definitions with status lifecycle |
 | `schedules` | Generated exam schedule entries (subject → room → proctor → timeslot) |
@@ -166,8 +169,10 @@ exam-scheduler/
 │   ├── apply-split.mjs     # Migration helper
 │   ├── curriculum.ts       # Curriculum data utilities
 │   ├── fix-encoding.mjs    # Character encoding cleanup utility
+│   ├── Professors_Subjects_Sections.xlsx # Professor/subject/section seed workbook
 │   ├── seed-bsis.ts        # Seed BSIS curriculum/data
 │   ├── seed-demo.ts        # Seed database with demo data
+│   ├── seed-professors.ts  # Seed professors, subjects, and sections
 │   └── ts-to-js.mjs        # TypeScript to JavaScript converter
 ├── server/
 │   └── dev.ts              # Local development server (API on :3001)
@@ -281,6 +286,7 @@ In your Supabase project's SQL Editor, run `supabase/schema.sql` first, followed
 11. `supabase/migration-proctor-subjects.sql`
 12. `supabase/migration-calendar-assistant-conflicts.sql`
 13. `supabase/migration-calendar-sync-status.sql`
+14. `supabase/migration-buildings-floors.sql`
 
 Additional schema scripts: `profile-avatar.sql`, `room-department.sql`, `trash.sql`
 
@@ -308,6 +314,7 @@ npx tsx scripts/seed-demo.ts
 | `npm run build` | Type-check and build for production (`tsc && vite build`) |
 | `npm run typecheck` | Run TypeScript type checking only |
 | `npx tsx scripts/seed-demo.ts` | Seed the database with demo data |
+| `npx tsx scripts/seed-professors.ts` | Seed professors, subjects, and sections from spreadsheet |
 
 ## API Endpoints
 
@@ -315,7 +322,7 @@ All endpoints are under `/api/` and require OTP-authenticated sessions (cookie-b
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/db` | GET, POST, PATCH, DELETE | CRUD operations for all data tables (departments, programs, subjects, sections, rooms, profiles, availability, bulletins, notifications). Role-based filtering. |
+| `/api/db` | GET, POST, PATCH, DELETE | CRUD operations for all data tables (buildings, floors, departments, programs, subjects, sections, rooms, profiles, availability, bulletins, notifications). Role-based filtering. |
 | `/api/schedule` | GET, POST, PATCH | Schedule generation, review/approval, proctor assignment/reassignment, room swap, emergency handling, curriculum/room import, backup. |
 | `/api/otp` | POST | OTP send/verify for login, signup, password change, email change, password reset. Logout with device cleanup. |
 | `/api/signup` | POST | Proctor self-registration with OTP email verification. |
