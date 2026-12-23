@@ -19,6 +19,9 @@ export default function TabScroller({ children }) {
     const r = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
     setEdge((p) => (p.l === l && p.r === r ? p : { l, r }));
   };
+  const scroll = (direction) => {
+    ref.current?.scrollBy({ left: direction * ref.current.clientWidth * 0.75, behavior: "smooth" });
+  };
   useEffect(() => {
     const el = ref.current;
     const on = el.querySelector(".on");
@@ -33,8 +36,8 @@ export default function TabScroller({ children }) {
   return (
     <div className="tabswrap" data-tour="cfg-tabs">
       <div className="tabs" ref={ref} onScroll={check}>{children}</div>
-      <span className={`tabedge l ${edge.l ? "show" : ""}`}><Chev flip /></span>
-      <span className={`tabedge r ${edge.r ? "show" : ""}`}><Chev /></span>
+      <button type="button" className={`tabedge l ${edge.l ? "show" : ""}`} disabled={!edge.l} aria-label="Scroll configuration tabs left" onClick={() => scroll(-1)}><Chev flip /></button>
+      <button type="button" className={`tabedge r ${edge.r ? "show" : ""}`} disabled={!edge.r} aria-label="Scroll configuration tabs right" onClick={() => scroll(1)}><Chev /></button>
     </div>
   );
 }
