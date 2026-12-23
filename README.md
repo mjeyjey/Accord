@@ -82,11 +82,11 @@ The system supports three user roles — **Admin**, **Department Head**, and **P
 ```
 ┌──────────────────────────────────────────────────┐
 │                   Frontend                       │
-│  React 18 · React Router 6 · Vite 5 · TypeScript│
+│  React 18 · React Router 6 · Vite 5 · TypeScript │
 └────────────────────┬─────────────────────────────┘
                      │  /api/* (HTTP)
 ┌────────────────────▼─────────────────────────────┐
-│              Vercel Serverless Functions          │
+│              Vercel Serverless Functions         │
 │  Node.js · TypeScript · Vercel Edge Network      │
 └────────────────────┬─────────────────────────────┘
                      │  PostgreSQL + REST
