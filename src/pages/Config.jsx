@@ -216,7 +216,7 @@ export default function Config() {
   return (
     <>
       <h2 style={{ marginBottom: 12 }}></h2>
-      <TabScroller>
+      <TabScroller activeTab={tab}>
         {tabs.map((t) => (
           <button
             key={t}

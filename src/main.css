@@ -734,6 +734,11 @@ input[placeholder*="earch"], input[placeholder*="earch"]:focus {
 .batch.conflict { border-color: #F0C9C4; background: var(--red-soft); }
 .scope { margin: 0 12px 6px; padding: 8px 12px; border-radius: 14px; background: var(--ice-faint); border: 1px solid var(--line); font-size: 12px; }
 
+/* Flatten the app shell; keep the page surface continuous with the content. */
+body { background: var(--panel); }
+.content { background: transparent; border-radius: 0; }
+
+
 .scope summary { cursor: pointer; font-weight: 600; color: var(--head); }
 .scope p { margin: 6px 0 0; color: var(--ink); }
 .msgmeta { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
