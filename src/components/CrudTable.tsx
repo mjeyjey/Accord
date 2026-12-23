@@ -1,7 +1,7 @@
 import { FormEvent, MouseEvent, ReactNode, TouchEvent, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useMobile } from '../lib/useMobile';
-import { Field as FieldControl, Modal, TableSkeleton, useLock, useUi } from './ui';
+import { Field as FieldControl, Help, Modal, TableSkeleton, useLock, useUi } from './ui';
 import Pager, { slicePage } from './Pager';
 import RowMenu from './RowMenu';
 import { passwordProblem } from '../lib/password';
@@ -24,7 +24,7 @@ interface Props {
   rowExtra?: (r: any, reload: () => void) => ReactNode;
   editExtra?: (r: any, reload: () => void) => ReactNode;
   addExtra?: ReactNode;
-  reloadKey?: any; hint?: string; toolbar?: ReactNode;
+  reloadKey?: any; hint?: string; help?: string; toolbar?: ReactNode;
   addMenu?: { label: string; onClick: () => void }[];
   filters?: { key: string; label: string; options: { value: string; label: string }[]; test: (r: any, v: string) => boolean }[];
 }
@@ -245,7 +245,7 @@ export default function CrudTable(p: Props) {
   return (
     <section className="card" data-tour="crud">
       <div className="bar">
-        <h3>{p.title}{rows && <> <span className="badge gray">{shown.length}</span></>}</h3>
+        <h3>{p.title}{p.help && <> <Help text={p.help} /></>}{rows && <> <span className="badge gray">{shown.length}</span></>}</h3>
         <input placeholder="Search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} style={{ width: mobile ? '100%' : 200 }} />
         {!!p.filters?.length && (() => { const n = Object.values(fv).filter(Boolean).length; return (
           <div className="menu">

@@ -14,20 +14,21 @@ import { Avatar, Badge, Modal } from "../components/ui";
 import DeptLogo from "../components/DeptLogo";
 import { todayIso } from "../lib/periods";
 import Icon from "../components/icons";
-const TAB_ICON = { "Departments": "home", "Buildings": "building", "Programs and floors": "list", "Subjects": "edit", "Sections": "layers", "Rooms": "door", "Proctors": "users", "Department heads": "check", "Head admins": "shield", "Account requests": "bell" };
+const TAB_ICON = { "Departments": "home", "Buildings": "building", "Floors": "layers", "Programs and floors": "list", "Subjects": "edit", "Sections": "layers", "Rooms": "door", "Proctors": "users", "Department heads": "check", "Head admins": "shield", "Account requests": "bell" };
 const ALL_TABS = [
   "Departments",
   "Programs and floors",
   "Subjects",
   "Sections",
   "Buildings",
+  "Floors",
   "Rooms",
   "Proctors",
   "Department heads",
   "Head admins",
   "Account requests",
 ];
-const NO_FILTER = ["Account requests", "Buildings", "Head admins"];
+const NO_FILTER = ["Account requests", "Buildings", "Floors", "Head admins"];
 const PROG_TABS = ["Programs and floors", "Subjects", "Sections"];
 const YEARS = [1, 2, 3, 4].map((y) => ({
   value: String(y),
@@ -50,6 +51,7 @@ export default function Config() {
         "Subjects",
         "Sections",
         "Buildings",
+        "Floors",
         "Rooms",
         "Proctors",
         "Account requests",
@@ -214,7 +216,7 @@ export default function Config() {
     />
   );
   return (
-    <>
+    <div className="config-page">
       <h2 style={{ marginBottom: 12 }}></h2>
       <TabScroller activeTab={tab}>
         {tabs.map((t) => (
@@ -334,22 +336,23 @@ export default function Config() {
       )}
 
       {tab === "Buildings" && (
-        <>
-          <CrudTable key="buildings" table="buildings" title="Buildings" reloadKey={rk}
-            hint="Example: FCM2 (main college building) and EXTBldg. (extension building)."
+        <CrudTable key="buildings" table="buildings" title="Buildings" reloadKey={rk}
+            help="Add each building where rooms or exams are scheduled. Use a short code to identify it in schedules."
             sort={(a, b) => cmp(a.code, b.code)}
             cols={[{ key: "code", label: "Code" }, { key: "name", label: "Name" }]}
             fields={[{ key: "code", label: "Code", required: true }, { key: "name", label: "Name", required: true }]} />
+      )}
+
+      {tab === "Floors" && (
           <CrudTable key="floors" table="floors" title="Floors" reloadKey={rk}
-            hint="Rooms and programs can only use floors listed here. Order 1 = lowest; it decides which floors count as 'nearest'."
+            help="Add floors under a building before assigning rooms or programs. Order 1 is the lowest floor and is used to determine which floors are nearest."
             sort={(a, b) => cmp(a.building?.code, b.building?.code) || a.level - b.level}
-            cols={[{ key: "building", label: "Building", render: (r) => r.building?.code }, { key: "name", label: "Floor" }, { key: "level", label: "Order" }]}
+            cols={[{ key: "name", label: "Floor" }, { key: "building", label: "Building", render: (r) => r.building?.code }, { key: "level", label: "Order" }]}
             fields={[
-              { key: "building_id", label: "Building", type: "select", options: bldOpts, createOnly: true },
+              { key: "building_id", label: "Building", type: "select", options: bldOpts, required: true, createOnly: true },
               { key: "name", label: "Floor name", required: true },
               { key: "level", label: "Order (1 = lowest)", type: "number", required: true },
             ]} />
-        </>
       )}
 
       {tab === "Programs and floors" && (
@@ -375,7 +378,7 @@ export default function Config() {
             key={tab}
             table="programs"
             title="Programs and floors"
-            hint="The floor is where this program's exams are held. Only rooms on the floors of the department's programs are used."
+            help="Choose the building and floor where this program's exams are held. Only rooms on the floors assigned to the department's programs are used."
             filter={(r) => byDept(r) && (!progFilter || r.id === progFilter)}
             sort={(a, b) => cmp(a.code, b.code)}
             toolbar={
@@ -497,7 +500,7 @@ export default function Config() {
             a.year_level - b.year_level ||
             cmp(a.name, b.name)
           }
-          hint="Create an Irregular section (e.g. name it IRR) per program and year for students whose subjects conflict. It is scheduled on different days from the regular sections."
+          help="Create an Irregular section (for example, name it IRR) for each program and year when students have conflicting subjects. It is scheduled on different days from regular sections."
           cols={[
             {
               key: "program",
@@ -566,12 +569,14 @@ export default function Config() {
               label: "Building",
               type: "select",
               options: bldOpts,
+              required: true,
               clears: ["floor"],
             },
             {
               key: "floor",
               label: "Floor",
               type: "select",
+              required: true,
               optionsFor: (v) => floorsOf(v.building_id),
             },
             {
@@ -630,6 +635,6 @@ export default function Config() {
           onDone={() => setRk((x) => x + 1)}
         />
       )}
-    </>
+    </div>
   );
 }
